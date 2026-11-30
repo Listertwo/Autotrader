@@ -5,6 +5,7 @@ import pandas as pd
 from dataclasses import dataclass
 
 from models.trade import Trade
+from models.trade_stats import TradeStats
 from backtest.portfolio import Portfolio
 
 @dataclass
@@ -156,7 +157,7 @@ class BacktestResults:
 				for symbol, pos in open_positions.items()
 			)
 
-			date.append(snap.date)
+			dates.append(snap.date)
 			values.append(realised + unrealised)
 
 		return pd.Series(values, index=dates, dtype=float)
