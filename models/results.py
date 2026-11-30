@@ -18,6 +18,8 @@ class BacktestResults:
 		grouped: dict[str, list[Trade]] = {}
 		for trade in portfolio.trades:
 			grouped.setdefault(trade.strategy, []).append(trade)
+
+		pnl_curves = {label: cls.calculate_pnl_curve(portfolio, label) for label in grouped}
 		
 		sharpe_ratio, sharpe_rating = cls.calculate_sharpe(returns)
 		
@@ -26,6 +28,8 @@ class BacktestResults:
 			final_cash = cash,
 			stats = TradeStats.from_trades(portfolio.trades),
 			by_strategy = {label: TradeStats.from_trades(trades) for label, trades in grouped.items()},
+			pnl_curves = pnl_curves,
+			pnl_drawdowns = {label: cls.calculate_pnl_drawdown(c) for label, c in pnl_curves.items()},
 			cagr = cls.calculate_cagr(portfolio),
 			volatility = cls.calculate_volatility(returns),
 			sharpe_ratio = sharpe_ratio,
@@ -131,6 +135,39 @@ class BacktestResults:
 
 		return net_return / max_drawdown
 
+	@staticmethod
+	def calculate_pnl_curve(portfolio: Portfolio, label: str) -> pd.Series:
+		trades = [t for t in portfolio.trades if t.strategy == label]
+		dates, values = [], []
+
+		for snap in portfolio.history:
+			open_positions = {
+				symbol: pos for symbol, pos in snap.positions.items()
+				if pos.get("strategy") == label and pos.get("shares", 0) > 0
+			}
+			still_open = {(symbol, pos["entry_date"]) for symbol, pos in open_positions.items()}
+
+			realised = sum(
+				t.profit for t in trades
+				if t.exit_date <= snap.date and (t.symbol, t.entry_date) not in still_open
+			)
+			unrealised = sum(
+				pos["shares"] * snap.prices[symbol] - (pos["shares"] * pos["entry_price"] + pos.get("purchase_fee", 0))
+				for symbol, pos in open_positions.items()
+			)
+
+			date.append(snap.date)
+			values.append(realised + unrealised)
+
+		return pd.Series(values, index=dates, dtype=float)
+
+	@staticmethod
+	def calculate_pnl_drawdown(curve: pd.Series) -> float:
+		if curve.empty:
+			return 0.0
+		peak = curve.cummax().clip(lower=0)
+		return float((curve - peak).min())
+
 	def __str__(self) -> str:
 		s = self.stats
 		
@@ -171,10 +208,10 @@ class BacktestResults:
 		)
 
 	def strategy_table(self) -> str:
-		header = f"{'Strategy':<32}{'Trades':>7}{'Win %':>8}{'Net P&L':>13}{'PF':>7}{'Expect.':>10}"
+		header = f"{'Strategy':<32}{'Trades':>7}{'Win %':>8}{'Net P&L':>13}{'PF':>7}{'Expect.':>10}{'Max DD $':>11}"
 		rows = [header, "-" * len(header)]
 		for label, s in self.by_strategy.items():
-			rows.append(f"{label:<32}{s.trade_count:>7}{s.win_rate:>8.1%}{s.total_return:>13,.2f}{s.profit_factor:>7.2f}{s.expectancy:10,.2f}")
+			rows.append(f"{label:<32}{s.trade_count:>7}{s.win_rate:>8.1%}{s.total_return:>13,.2f}{s.profit_factor:>7.2f}{s.expectancy:10,.2f}{self.pnl_drawdowns.get(label, 0.0):>11,.2f}")
 		return "\n".join(rows)
 	
 	def print_trades(self):
@@ -189,6 +226,9 @@ class BacktestResults:
 
 	stats: TradeStats
 	by_strategy: dict[str, TradeStats]
+
+	pnl_curves: dict[str, pd.Series]
+	pnl_drawdowns: dict[str, float]
 
 	cagr: float
 
