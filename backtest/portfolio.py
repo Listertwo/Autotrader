@@ -11,181 +11,180 @@ class PortfolioSnapshot:
     date: pd.Timestamp
     cash: float
     positions: dict[str, dict[str, float]]
-	prices: dict[str, float]
+    prices: dict[str, float]
     market_value: float
     equity: float
 
 
 class Portfolio:
-	def __init__(self, initial_cash: float, commission: float = 0.0):
-		self.initial_cash = initial_cash
-		self.cash = initial_cash
-		self.commission = commission
+    def __init__(self, initial_cash: float, commission: float = 0.0):
+        self.initial_cash = initial_cash
+        self.cash = initial_cash
+        self.commission = commission
 
-		self.positions: dict[str, dict[str, float]] = {}
+        self.positions: dict[str, dict[str, float]] = {}
 
-		self.trades: list[Trade] = []
-		self.history: list[PortfolioSnapshot] = []
+        self.trades: list[Trade] = []
+        self.history: list[PortfolioSnapshot] = []
 
-	def buy(self, symbol, date, price, allocation, strategy: str = "") -> None:
-		if symbol not in self.positions:
-			self.positions[symbol] = {"entry_date": None, "entry_price": None, "shares": 0}
-		if price <= 0:
-			raise ValueError("price must be positive.")
-		if allocation <= 0:
-			logger.debug("No shares bought for %s on %s: allocation was %.4f", symbol, date, allocation)
-			return
-		if self.positions[symbol].get("shares", 0) > 0:
-			logger.debug("Ignoring BUY signal for %s on %s: position already open", symbol, date)
-			return
+    def buy(self, symbol, date, price, allocation, strategy: str = "") -> None:
+        if symbol not in self.positions:
+            self.positions[symbol] = {"entry_date": None, "entry_price": None, "shares": 0}
+        if price <= 0:
+            raise ValueError("price must be positive.")
+        if allocation <= 0:
+            logger.debug("No shares bought for %s on %s: allocation was %.4f", symbol, date, allocation)
+            return
+        if self.positions[symbol].get("shares", 0) > 0:
+            logger.debug("Ignoring BUY signal for %s on %s: position already open", symbol, date)
+            return
 
-		if self.history:
-			current_equity = self.history[-1].equity
-		else:
-			current_equity = self.cash
+        if self.history:
+            current_equity = self.history[-1].equity
+        else:
+            current_equity = self.cash
 
-		cash_after_fee = self.cash - self.commission
+        cash_after_fee = self.cash - self.commission
 
-		if cash_after_fee <= 0:
-			logger.warning("Not enough cash to cover commission for %s on %s: cash=$%.2f, commission=$%.2f", symbol, date, self.cash, self.commission)
-			return
-		
-		target_value = current_equity * allocation
-		actual_value = min(target_value, cash_after_fee)
-		
-		shares = actual_value / price
-		self.cash = cash_after_fee - actual_value
+        if cash_after_fee <= 0:
+            logger.warning("Not enough cash to cover commission for %s on %s: cash=$%.2f, commission=$%.2f", symbol, date, self.cash, self.commission)
+            return
 
-		self.positions[symbol].update({"entry_date": date, "entry_price": price, "shares": shares, "purchase_fee": self.commission, "strategy": strategy})
+        target_value = current_equity * allocation
+        actual_value = min(target_value, cash_after_fee)
 
-		if shares > 0:
-			logger.info("BUY  %s | %s | price=$%.2f | shares=%.4f | value=$%.2f | allocation=%.2f%% | cash left=$%.2f", symbol, date, price, shares, actual_value, allocation * 100, self.cash)
+        shares = actual_value / price
+        self.cash = cash_after_fee - actual_value
 
-	def sell(self, symbol, date, price) -> None:
-		if price <= 0:
-			raise ValueError("price must be positive.")
-		if symbol not in self.positions:
-			logger.debug("Ignoring SELL signal for %s on %s: symbol not tracked", symbol, date)
-			return
-		if not self.positions[symbol].get("shares", 0) > 0:
-			logger.debug("Ignoring SELL signal for %s on %s: no open position", symbol, date)
-			return
-		
+        self.positions[symbol].update({"entry_date": date, "entry_price": price, "shares": shares, "purchase_fee": self.commission, "strategy": strategy})
 
-		shares = self.positions[symbol].get("shares", 0)
-		entry_price = self.positions[symbol].get("entry_price", 0)
-		entry_date = self.positions[symbol].get("entry_date", None)
-		purchase_fee = self.positions[symbol].get("purchase_fee", 0)
-		strategy = self.positions[symbol].get("strategy", "")
+        if shares > 0:
+            logger.info("BUY  %s | %s | price=$%.2f | shares=%.4f | value=$%.2f | allocation=%.2f%% | cash left=$%.2f", symbol, date, price, shares, actual_value, allocation * 100, self.cash)
 
-		cost_basis = shares * entry_price + purchase_fee
-		
-		proceeds = (shares * price) - self.commission
-		
-		self.cash = self.cash + proceeds
+    def sell(self, symbol, date, price) -> None:
+        if price <= 0:
+            raise ValueError("price must be positive.")
+        if symbol not in self.positions:
+            logger.debug("Ignoring SELL signal for %s on %s: symbol not tracked", symbol, date)
+            return
+        if not self.positions[symbol].get("shares", 0) > 0:
+            logger.debug("Ignoring SELL signal for %s on %s: no open position", symbol, date)
+            return
 
-		profit = proceeds - cost_basis
+        shares = self.positions[symbol].get("shares", 0)
+        entry_price = self.positions[symbol].get("entry_price", 0)
+        entry_date = self.positions[symbol].get("entry_date", None)
+        purchase_fee = self.positions[symbol].get("purchase_fee", 0)
+        strategy = self.positions[symbol].get("strategy", "")
 
-		return_pct = (profit / cost_basis) * 100
-		
-		holding_period = (date - entry_date).days
+        cost_basis = shares * entry_price + purchase_fee
 
-		self.trades.append(
-			Trade(
-				strategy=strategy,
-				symbol=symbol,
-				entry_date=entry_date,
-				exit_date=date,
-				entry_price=entry_price,
-				exit_price=price,
-				shares=shares,
-				commission=self.commission + purchase_fee,
-				profit=profit,
-				return_pct=return_pct,
-				holding_period=holding_period,
-			)
-		)
+        proceeds = (shares * price) - self.commission
 
-		logger.info("SELL %s | %s | price=$%.2f | shares=%.4f | profit=$%.2f (%.2f%%) | held %d day(s) | cash=$%.2f", symbol, date, price, shares, profit, return_pct, holding_period, self.cash)
+        self.cash = self.cash + proceeds
 
-		self.positions[symbol].update({"entry_date": None, "entry_price": None, "shares": 0, "purchase_fee": 0, "strategy": None})
+        profit = proceeds - cost_basis
 
-	def close(self, date, prices: dict[str, float]) -> None:
-		open_symbols = [symbol for symbol, position in self.positions.items() if position.get("shares", 0) > 0]
+        return_pct = (profit / cost_basis) * 100
 
-		if open_symbols:
-			logger.info("Closing %d open position(s) at end of data (%s): %s", len(open_symbols), date, ", ".join(open_symbols))
+        holding_period = (date - entry_date).days
 
-		for symbol, position in self.positions.items():
-			if position.get("shares", 0) > 0:
-				price = prices.get(symbol)
+        self.trades.append(
+            Trade(
+                strategy=strategy,
+                symbol=symbol,
+                entry_date=entry_date,
+                exit_date=date,
+                entry_price=entry_price,
+                exit_price=price,
+                shares=shares,
+                commission=self.commission + purchase_fee,
+                profit=profit,
+                return_pct=return_pct,
+                holding_period=holding_period,
+            )
+        )
 
-				if price is None:
-					raise ValueError(f"Price for symbol {symbol} not provided in prices dictionary.")
+        logger.info("SELL %s | %s | price=$%.2f | shares=%.4f | profit=$%.2f (%.2f%%) | held %d day(s) | cash=$%.2f", symbol, date, price, shares, profit, return_pct, holding_period, self.cash)
 
-				self.sell(symbol, date, price)
+        self.positions[symbol].update({"entry_date": None, "entry_price": None, "shares": 0, "purchase_fee": 0, "strategy": None})
 
-	def snapshot(self, date, prices: dict[str, float]) -> None:
-		market_value: float = 0.0
+    def close(self, date, prices: dict[str, float]) -> None:
+        open_symbols = [symbol for symbol, position in self.positions.items() if position.get("shares", 0) > 0]
 
-		for symbol, price in prices.items():
-			if price <= 0:
-				raise ValueError("price must be positive")
-			if symbol not in self.positions:
-				self.positions[symbol] = {"entry_date": None, "entry_price": None, "shares": 0}
+        if open_symbols:
+            logger.info("Closing %d open position(s) at end of data (%s): %s", len(open_symbols), date, ", ".join(open_symbols))
 
-			market_value += self.positions[symbol].get("shares", 0) * price
+        for symbol, position in self.positions.items():
+            if position.get("shares", 0) > 0:
+                price = prices.get(symbol)
 
-		self.history.append(
-			PortfolioSnapshot(
-				date=date,
-				cash=self.cash,
-				positions=copy.deepcopy(self.positions),
-				prices=dict(prices),
-				market_value=market_value,
-				equity=self.cash + market_value,
-			)
-		)
+                if price is None:
+                    raise ValueError(f"Price for symbol {symbol} not provided in prices dictionary.")
 
-	def equity_curve(self) -> list[float]:
-		return [s.equity for s in self.history]
+                self.sell(symbol, date, price)
 
-	def returns(self) -> list[float]:
-		eq = self.equity_curve()
+    def snapshot(self, date, prices: dict[str, float]) -> None:
+        market_value: float = 0.0
 
-		if len(eq) < 2:
-			return []
+        for symbol, price in prices.items():
+            if price <= 0:
+                raise ValueError("price must be positive")
+            if symbol not in self.positions:
+                self.positions[symbol] = {"entry_date": None, "entry_price": None, "shares": 0}
 
-		return [
-		(eq[i] / eq[i - 1]) - 1
-		for i in range(1, len(eq))
-		]
+            market_value += self.positions[symbol].get("shares", 0) * price
 
-	def final_equity(self) -> float:
-		if not self.history:
-			return self.cash
+        self.history.append(
+            PortfolioSnapshot(
+                date=date,
+                cash=self.cash,
+                positions=copy.deepcopy(self.positions),
+                prices=dict(prices),
+                market_value=market_value,
+                equity=self.cash + market_value,
+            )
+        )
 
-		return self.history[-1].equity
+    def equity_curve(self) -> list[float]:
+        return [s.equity for s in self.history]
 
-	def drawdowns(self) -> list[float]:
-		curve = self.equity_curve()
-		drawdowns = []
+    def returns(self) -> list[float]:
+        eq = self.equity_curve()
 
-		if not curve:
-			return []
+        if len(eq) < 2:
+            return []
 
-		peak = curve[0]
+        return [
+            (eq[i] / eq[i - 1]) - 1
+            for i in range(1, len(eq))
+        ]
 
-		for equity in curve:
+    def final_equity(self) -> float:
+        if not self.history:
+            return self.cash
 
-			peak = max(peak, equity)
+        return self.history[-1].equity
 
-			drawdowns.append((equity - peak) / peak)
+    def drawdowns(self) -> list[float]:
+        curve = self.equity_curve()
+        drawdowns = []
 
-		return drawdowns
+        if not curve:
+            return []
 
-	def max_drawdown(self) -> float:
+        peak = curve[0]
 
-		dd = self.drawdowns()
+        for equity in curve:
 
-		return min(dd) if dd else 0.0
+            peak = max(peak, equity)
+
+            drawdowns.append((equity - peak) / peak)
+
+        return drawdowns
+
+    def max_drawdown(self) -> float:
+
+        dd = self.drawdowns()
+
+        return min(dd) if dd else 0.0

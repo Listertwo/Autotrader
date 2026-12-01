@@ -1,9 +1,9 @@
 from __future__ import annotations
+from dataclasses import dataclass, field
 
 import pandas as pd
 
-from dataclasses import dataclass
-
+from backtest.benchmark import Benchmark
 from models.trade import Trade
 from models.trade_stats import TradeStats
 from backtest.portfolio import Portfolio
@@ -11,7 +11,7 @@ from backtest.portfolio import Portfolio
 @dataclass
 class BacktestResults:
 	@classmethod
-	def from_portfolio(cls, portfolio: Portfolio) -> BacktestResults:
+	def from_portfolio(cls, portfolio: Portfolio, benchmark: Benchmark | None = None, strategy_benchmarks: dict[str, Benchmark] | None = None) -> BacktestResults:
 		trades = portfolio.trades
 		cash = portfolio.cash
 		returns = pd.Series(portfolio.returns())
@@ -40,7 +40,9 @@ class BacktestResults:
 			max_drawdown = portfolio.max_drawdown(),
 			calmar_ratio = cls.calculate_calmar(portfolio),
 			exposure = cls.calculate_exposure(portfolio),
-			recovery = cls.calculate_recovery(portfolio)
+			recovery = cls.calculate_recovery(portfolio),
+			benchmark = benchmark,
+			strategy_benchmarks = strategy_benchmarks or {}
 		)
 
 	@staticmethod
@@ -202,6 +204,8 @@ class BacktestResults:
 			f"Max Drawdown:      {self.max_drawdown:.2%}\n"
 			f"Exposure:          {self.exposure:.2%}\n"
 			f"Recovery Factor:   {self.recovery:.2f}\n"
+			f"\n"
+			f"Buy and Hold:      {self.benchmark_line()}\n"
 			f"{'=' * 60}\n"
 			f"BY STRATEGY\n"
 			f"{self.strategy_table()}\n"
@@ -209,11 +213,20 @@ class BacktestResults:
 		)
 
 	def strategy_table(self) -> str:
-		header = f"{'Strategy':<32}{'Trades':>7}{'Win %':>8}{'Net P&L':>13}{'PF':>7}{'Expect.':>10}{'Max DD $':>11}"
+		header = f"{'Strategy':<32}{'Trades':>7}{'Win %':>8}{'Net P&L':>13}{'PF':>7}{'Expect.':>10}{'Max DD $':>11}{'B&H %':>10}"
 		rows = [header, "-" * len(header)]
 		for label, s in self.by_strategy.items():
-			rows.append(f"{label:<32}{s.trade_count:>7}{s.win_rate:>8.1%}{s.total_return:>13,.2f}{s.profit_factor:>7.2f}{s.expectancy:10,.2f}{self.pnl_drawdowns.get(label, 0.0):>11,.2f}")
+			b = self.strategy_benchmarks.get(label)
+			bh = f"{b.total_return:>10.2%}" if b else f"{'n/a':>10}"
+			rows.append(f"{label:<32}{s.trade_count:>7}{s.win_rate:>8.1%}{s.total_return:>13,.2f}"
+						f"{s.profit_factor:>7.2f}{s.expectancy:>10,.2f}{self.pnl_drawdowns.get(label, 0.0):>11,.2f}{bh}")
 		return "\n".join(rows)
+	
+	def benchmark_line(self) -> str:
+		if self.benchmark is None:
+			return ""
+		b = self.benchmark
+		return f"{b.total_return:.2%} | CAGR {b.cagr:.2%} | Max DD {b.max_drawdown:.2%}"
 	
 	def print_trades(self):
 		print("\nTrades")
@@ -248,3 +261,6 @@ class BacktestResults:
 	exposure: float
 
 	recovery: float
+
+	benchmark: Benchmark | None = None
+	strategy_benchmarks: dict[str, Benchmark] = field(default_factory=dict)

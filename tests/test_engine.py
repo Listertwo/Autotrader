@@ -9,8 +9,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root, so "tests.x" and "backtest.x" imports work
 from tests._helpers import *
 from backtest.engine import BacktestEngine
+from models.assignment import Assignment
 from strategies.base import Strategy
-from strategies.momentum import MacdStrategy
+from strategies.momentum import MacdStrategy, RsiStrategy
+from strategies.crossover import SmaCrossoverStrategy
 
 
 class ScriptedStrategy(Strategy):
@@ -27,17 +29,22 @@ class ScriptedStrategy(Strategy):
         return df.copy(), buy, sell
 
 
-def run_engine(strategy, data, **options):
-    """Run the engine and also return the Portfolio (BacktestResults hides it)."""
+def run_assignments(assignments, data, **options):
+    """Run the engine on a list of Assignments; return (results, Portfolio). BacktestResults hides the Portfolio."""
     import backtest.engine as engine_module
     captured = {}
     original = engine_module.BacktestResults.from_portfolio
-    engine_module.BacktestResults.from_portfolio = staticmethod(lambda p: captured.setdefault("p", p) and original(p))
+    engine_module.BacktestResults.from_portfolio = staticmethod(lambda p, *args: captured.setdefault("p", p) and original(p, *args))
     try:
-        results = BacktestEngine(**options).run(strategy, data)
+        results = BacktestEngine(**options).run(assignments, data)
     finally:
         engine_module.BacktestResults.from_portfolio = original
     return results, captured["p"]
+
+
+def run_engine(strategy, data, **options):
+    """One strategy on every symbol in data: the single-strategy case most tests use."""
+    return run_assignments([Assignment(strategy, list(data))], data, **options)
 
 
 def check_invariants(portfolio, label=""):
@@ -92,7 +99,7 @@ def test_deterministic():
     data = make_universe()
     a, _ = run_engine(MacdStrategy(), data, max_volatility=2.0)
     b, _ = run_engine(MacdStrategy(), data, max_volatility=2.0)
-    assert a.total_return == b.total_return and a.trade_count == b.trade_count
+    assert a.stats.total_return == b.stats.total_return and a.stats.trade_count == b.stats.trade_count
 
 
 def test_input_data_not_corrupted():
@@ -164,15 +171,25 @@ def test_sells_processed_before_buys_on_same_day():
 
 # ------------------------------------------------------------- input checks
 def test_input_validation():
+    good = [Assignment(MacdStrategy(), ["AAA"])]
     for bad in (["AAA"], None, "AAA"):
         try:
-            BacktestEngine().run(MacdStrategy(), bad)
+            BacktestEngine().run(good, bad)
             raise AssertionError("expected TypeError")
         except TypeError:
             pass
     for bad in ({1: make_prices()}, {"AAA": [1, 2, 3]}):
         try:
-            BacktestEngine().run(MacdStrategy(), bad)
+            BacktestEngine().run(good, bad)
+            raise AssertionError("expected TypeError")
+        except TypeError:
+            pass
+
+
+def test_bare_strategy_instead_of_assignments_is_rejected():
+    for bad in (MacdStrategy(), [MacdStrategy()], None):
+        try:
+            BacktestEngine().run(bad, {"AAA": make_prices()})
             raise AssertionError("expected TypeError")
         except TypeError:
             pass
@@ -180,7 +197,7 @@ def test_input_validation():
 
 def test_no_signals_means_no_trades_and_clean_results():
     results, p = run_engine(ScriptedStrategy({}), make_universe(), max_volatility=5.0)
-    assert results.trade_count == 0 and results.final_cash == results.initial_cash
+    assert results.stats.trade_count == 0 and results.final_cash == results.initial_cash
     str(results)
 
 
@@ -232,6 +249,155 @@ def test_no_lookahead_future_bars_do_not_change_past_trades():
     before_a = [key(t) for t in a.trades if t.exit_date < last]
     before_b = [key(t) for t in b.trades if t.exit_date < last]
     assert before_a and before_a == before_b
+
+
+# ------------------------------------------------------------- several strategies, one portfolio
+def test_first_assignment_gets_first_claim_on_cash():
+    """Both symbols buy on the same bar with room for only one: config order decides who."""
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    options = dict(max_allocation=1.0, target_risk=5.0, max_volatility=5.0)
+
+    def winners(first, second):
+        a = Assignment(ScriptedStrategy({60: 1, 100: -1}), [first])
+        b = Assignment(ScriptedStrategy({60: 1, 100: -1}), [second])
+        _, p = run_assignments([a, b], data, **options)
+        return {t.symbol for t in p.trades}
+
+    assert winners("AAA", "BBB") == {"AAA"}
+    assert winners("BBB", "AAA") == {"BBB"}
+
+
+def test_symbol_order_within_one_strategy_decides_too():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    options = dict(max_allocation=1.0, target_risk=5.0, max_volatility=5.0)
+    _, p = run_assignments([Assignment(ScriptedStrategy({60: 1, 100: -1}), ["BBB", "AAA"])], data, **options)
+    assert {t.symbol for t in p.trades} == {"BBB"}
+
+
+def test_each_trade_is_labelled_with_its_own_strategy():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    sma, macd = SmaCrossoverStrategy(fast=10, slow=30), MacdStrategy()
+    results, p = run_assignments([Assignment(sma, ["AAA"]), Assignment(macd, ["BBB"])], data, max_volatility=5.0)
+    assert {t.strategy for t in p.trades if t.symbol == "AAA"} == {sma.label}
+    assert {t.strategy for t in p.trades if t.symbol == "BBB"} == {macd.label}
+    check_invariants(p, "two strategies")
+
+
+def test_per_strategy_results_add_up_to_the_portfolio():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    sma, macd = SmaCrossoverStrategy(fast=10, slow=30), MacdStrategy()
+    results, _ = run_assignments([Assignment(sma, ["AAA"]), Assignment(macd, ["BBB"])], data, max_volatility=5.0)
+    assert set(results.by_strategy) == {sma.label, macd.label}
+    assert sum(s.trade_count for s in results.by_strategy.values()) == results.stats.trade_count
+    assert abs(sum(s.total_return for s in results.by_strategy.values()) - results.stats.total_return) < 1e-6
+
+
+def test_identical_strategies_merge():
+    """Two entries with the same class and params run fine and report as one strategy."""
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    results, p = run_assignments([Assignment(RsiStrategy(), ["AAA"]), Assignment(RsiStrategy(), ["BBB"])], data, max_volatility=5.0)
+    assert list(results.by_strategy) in ([], [RsiStrategy().label])
+    assert all(t.strategy == RsiStrategy().label for t in p.trades)
+    check_invariants(p, "merged duplicates")
+
+
+def test_symbol_assigned_twice_is_rejected():
+    data = {"AAA": make_prices(seed=1)}
+    try:
+        BacktestEngine().run([Assignment(MacdStrategy(), ["AAA"]), Assignment(SmaCrossoverStrategy(), ["AAA"])], data)
+        raise AssertionError("expected ValueError")
+    except ValueError as e:
+        assert "AAA" in str(e)
+
+
+def test_assigned_symbol_without_data_is_rejected():
+    try:
+        BacktestEngine().run([Assignment(MacdStrategy(), ["ZZZ"])], {"AAA": make_prices(seed=1)})
+        raise AssertionError("expected ValueError")
+    except ValueError as e:
+        assert "ZZZ" in str(e)
+
+
+def test_unassigned_symbols_in_data_are_ignored():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    _, p = run_assignments([Assignment(MacdStrategy(), ["AAA"])], data, max_volatility=5.0)
+    assert p.trades and all(t.symbol == "AAA" for t in p.trades)
+
+
+# ------------------------------------------------------------- per-strategy P&L curves
+def test_strategy_pnl_curves_add_up_to_portfolio_equity():
+    """At every bar, the strategies' P&L sums to equity - initial cash, even with costs."""
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    sma, macd = SmaCrossoverStrategy(fast=10, slow=30), MacdStrategy()
+    results, p = run_assignments([Assignment(sma, ["AAA"]), Assignment(macd, ["BBB"])], data,
+                                 max_volatility=5.0, commission=1.0, slippage_bps=5)
+    assert set(results.pnl_curves) == {sma.label, macd.label}
+    total = sum(results.pnl_curves.values())
+    equity = pd.Series([s.equity for s in p.history], index=[s.date for s in p.history]) - p.initial_cash
+    assert len(total) == len(p.history)
+    assert float((total - equity).abs().max()) < 1e-6
+
+
+def test_pnl_curve_is_zero_before_the_first_trade():
+    strategy = ScriptedStrategy({60: 1, 100: -1})
+    results, _ = run_assignments([Assignment(strategy, ["AAA"])], {"AAA": make_prices(seed=1)}, max_volatility=5.0)
+    curve = results.pnl_curves[strategy.label]
+    assert (curve.iloc[:61] == 0).all()          # signal on bar 60, fill on bar 61's open
+    assert curve.iloc[61] != 0
+
+
+def test_pnl_curve_ends_at_the_strategys_total_profit_without_commission():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    sma, macd = SmaCrossoverStrategy(fast=10, slow=30), MacdStrategy()
+    results, _ = run_assignments([Assignment(sma, ["AAA"]), Assignment(macd, ["BBB"])], data, max_volatility=5.0)
+    for label, curve in results.pnl_curves.items():
+        assert abs(curve.iloc[-1] - results.by_strategy[label].total_return) < 1e-6, label
+
+
+def test_pnl_drawdown_is_reported_per_strategy():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    sma, macd = SmaCrossoverStrategy(fast=10, slow=30), MacdStrategy()
+    results, _ = run_assignments([Assignment(sma, ["AAA"]), Assignment(macd, ["BBB"])], data, max_volatility=5.0)
+    assert set(results.pnl_drawdowns) == set(results.pnl_curves)
+    assert all(dd <= 0 for dd in results.pnl_drawdowns.values())
+
+
+# ------------------------------------------------------------- buy-and-hold benchmark
+def test_results_carry_portfolio_and_strategy_benchmarks():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2), "CCC": make_prices(seed=3)}
+    sma, macd = SmaCrossoverStrategy(fast=10, slow=30), MacdStrategy()
+    results, _ = run_assignments([Assignment(sma, ["AAA", "BBB"]), Assignment(macd, ["CCC"])], data, max_volatility=5.0)
+    assert sorted(results.benchmark.symbols) == ["AAA", "BBB", "CCC"]
+    assert set(results.strategy_benchmarks) == {sma.label, macd.label}
+    assert sorted(results.strategy_benchmarks[sma.label].symbols) == ["AAA", "BBB"]
+    assert results.strategy_benchmarks[macd.label].symbols == ["CCC"]
+
+
+def test_printout_shows_the_benchmark():
+    data = {"AAA": make_prices(seed=1)}
+    results, _ = run_assignments([Assignment(MacdStrategy(), ["AAA"])], data, max_volatility=5.0)
+    text = str(results)
+    assert "Buy and Hold" in text and "B&H %" in results.strategy_table()
+
+
+def test_benchmark_ignores_unassigned_symbols():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    results, _ = run_assignments([Assignment(MacdStrategy(), ["AAA"])], data, max_volatility=5.0)
+    assert results.benchmark.symbols == ["AAA"]
+
+
+def test_merged_strategies_share_one_benchmark():
+    data = {"AAA": make_prices(seed=1), "BBB": make_prices(seed=2)}
+    results, _ = run_assignments([Assignment(RsiStrategy(), ["AAA"]), Assignment(RsiStrategy(), ["BBB"])], data, max_volatility=5.0)
+    assert list(results.strategy_benchmarks) == [RsiStrategy().label]
+    assert sorted(results.strategy_benchmarks[RsiStrategy().label].symbols) == ["AAA", "BBB"]
+
+
+def test_benchmark_pays_the_same_costs_as_the_strategies():
+    data = {"AAA": make_prices(seed=1)}
+    free, _ = run_assignments([Assignment(MacdStrategy(), ["AAA"])], data, max_volatility=5.0)
+    costly, _ = run_assignments([Assignment(MacdStrategy(), ["AAA"])], data, max_volatility=5.0, commission=5.0, slippage_bps=20)
+    assert costly.benchmark.total_return < free.benchmark.total_return
 
 
 if __name__ == "__main__":

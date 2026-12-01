@@ -145,5 +145,30 @@ def test_strategy_table_lists_every_label():
     assert "SMA" in table and "RSI" in table
 
 
+
+# ------------------------------------------------------------- P&L curves and benchmark fields
+def test_pnl_drawdown_on_known_curves():
+    assert BacktestResults.calculate_pnl_drawdown(pd.Series([0.0, 100.0, 40.0, 120.0, 60.0])) == -60.0
+    assert BacktestResults.calculate_pnl_drawdown(pd.Series([0.0, -50.0, -20.0])) == -50.0
+    assert BacktestResults.calculate_pnl_drawdown(pd.Series([0.0, 10.0, 20.0])) == 0.0
+    assert BacktestResults.calculate_pnl_drawdown(pd.Series(dtype=float)) == 0.0
+
+
+def test_pnl_curve_by_hand():
+    """One trade: buy 20 shares at 100 on day 5, sell at 120 on day 30."""
+    r = BacktestResults.from_portfolio(build([(5, 30, 100.0, 120.0)], strategies=["SMA"]))
+    curve = r.pnl_curves["SMA"]
+    assert (curve.iloc[:5] == 0).all()                       # nothing held yet
+    assert curve.iloc[5] == 0                                # bought and valued at the same price
+    assert abs(curve.iloc[30] - 20 * 20) < 1e-9              # realised +$400 once sold
+    assert abs(curve.iloc[-1] - r.by_strategy["SMA"].total_return) < 1e-9
+
+
+def test_results_without_a_benchmark_still_work():
+    r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 120.0)]))
+    assert r.benchmark is None and r.strategy_benchmarks == {}
+    str(r)
+
+
 if __name__ == "__main__":
     sys.exit(1 if run_tests(globals(), "Results") else 0)

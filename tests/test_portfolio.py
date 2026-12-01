@@ -157,5 +157,14 @@ def test_empty_portfolio_helpers_do_not_crash():
     assert p.final_equity() == 5000
 
 
+
+def test_snapshot_keeps_its_own_copy_of_prices():
+    p = Portfolio(10000)
+    prices = {"A": 100.0}
+    p.snapshot(pd.Timestamp("2026-01-02"), prices)
+    prices["A"] = 999.0
+    assert p.history[-1].prices == {"A": 100.0}
+
+
 if __name__ == "__main__":
     sys.exit(1 if run_tests(globals(), "Portfolio") else 0)

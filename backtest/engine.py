@@ -2,6 +2,7 @@ import pandas as pd
 
 from itertools import groupby
 
+from backtest.benchmark import buy_and_hold
 from backtest.portfolio import Portfolio
 from risk.allocation import Allocator
 from risk.riskclass import Risk
@@ -131,6 +132,13 @@ class BacktestEngine:
 		
 		portfolio = self._simulate(events, data, rank)
 
+		benchmark = buy_and_hold(data, list(by_symbol), self.initial_cash, self.commission, self.slippage_bps)
+
+		symbols_by_label = {}
+		for a in assignments:
+			symbols_by_label.setdefault(a.strategy.label, []).extend(a.symbols)
+		strategy_benchmarks = {label: buy_and_hold(data, symbols, self.initial_cash, self.commission, self.slippage_bps) for label, symbols in symbols_by_label.items()}
+		
 		logger.info("Backtest finished | %d events | %s to %s | %d trade(s) | final cash=$%.2f", len(events), events[0].date if events else "n/a", events[-1].date if events else "n/a", len(portfolio.trades), portfolio.cash)
 
-		return BacktestResults.from_portfolio(portfolio)
+		return BacktestResults.from_portfolio(portfolio, benchmark, strategy_benchmarks)
