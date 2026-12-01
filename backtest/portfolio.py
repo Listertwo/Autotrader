@@ -11,6 +11,7 @@ class PortfolioSnapshot:
     date: pd.Timestamp
     cash: float
     positions: dict[str, dict[str, float]]
+	prices: dict[str, float]
     market_value: float
     equity: float
 
@@ -140,6 +141,7 @@ class Portfolio:
 				date=date,
 				cash=self.cash,
 				positions=copy.deepcopy(self.positions),
+				prices=dict(prices),
 				market_value=market_value,
 				equity=self.cash + market_value,
 			)
