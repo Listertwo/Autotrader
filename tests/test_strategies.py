@@ -5,6 +5,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root, so "tests.x" and "backtest.x" imports work
 from tests._helpers import *
 from backtest.engine import BacktestEngine
+from models.assignment import Assignment
 from strategies.crossover import SmaCrossoverStrategy, EmaCrossoverStrategy
 from strategies.momentum import (
     RsiStrategy, RsiCenterlineStrategy,
@@ -57,7 +58,7 @@ def test_every_strategy_returns_valid_signals():
 def test_every_strategy_survives_a_full_backtest():
     data = make_universe(bars=400)
     for name, build in working().items():
-        results = BacktestEngine(max_volatility=5.0).run(build(), data)
+        results = BacktestEngine(max_volatility=5.0).run([Assignment(build(), list(data))], data)
         str(results)
         assert results.final_cash > 0, name
 
@@ -73,7 +74,7 @@ def test_short_data_does_not_crash():
     short = make_prices(seed=2, bars=40)
     for name, build in working().items():
         try:
-            BacktestEngine(max_volatility=5.0).run(build(), {"AAA": short})
+            BacktestEngine(max_volatility=5.0).run([Assignment(build(), ["AAA"])], {"AAA": short})
         except Exception as e:
             raise AssertionError(f"{name} crashed on 40 bars: {e!r}")
 

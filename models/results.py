@@ -5,6 +5,7 @@ import pandas as pd
 from dataclasses import dataclass
 
 from models.trade import Trade
+from models.trade_stats import TradeStats
 from backtest.portfolio import Portfolio
 
 @dataclass

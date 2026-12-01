@@ -8,13 +8,13 @@ Run from the project root:   python tests/test_live.py
 Edit the SETTINGS block below to try other symbols / periods / options.
 Add  --offline  to use synthetic data instead (just to check the script itself works).
 """
-import sys
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root, so "tests.x" and "backtest.x" imports work
 from tests._helpers import *
 from backtest.engine import BacktestEngine
+from models.assignment import Assignment
 from strategies.crossover import SmaCrossoverStrategy, EmaCrossoverStrategy
 from strategies.momentum import RsiStrategy, MacdStrategy, MacdZeroLineStrategy, MacdHistogramStrategy
 
@@ -27,8 +27,8 @@ STRATEGIES = {
     "MACD": MacdStrategy,
     "MACD zero-line": MacdZeroLineStrategy,
     "MACD histogram": MacdHistogramStrategy,
-    "SMA 10/30": lambda: SmaCrossoverStrategy(10, 30),
-    "EMA 10/30": lambda: EmaCrossoverStrategy(10, 30),
+    "SMA 10/30": lambda: SmaCrossoverStrategy(fast=10, slow=30),
+    "EMA 10/30": lambda: EmaCrossoverStrategy(fast=10, slow=30),
     "RSI": RsiStrategy,
 }
 
@@ -56,7 +56,7 @@ def main():
     for engine_name, options in ENGINE_SETTINGS.items():
         for strategy_name, build in STRATEGIES.items():
             try:
-                r = BacktestEngine(**options).run(build(), data)
+                r = BacktestEngine(**options).run([Assignment(build(), list(data))], data)
             except Exception as e:
                 rows.append((engine_name, strategy_name, f"ERROR: {e!r}"))
                 continue
@@ -73,13 +73,13 @@ def main():
         if isinstance(r, str):
             print(f"{engine_name:<20}{strategy_name:<16}{r}")
             continue
-        print(f"{engine_name:<20}{strategy_name:<16}{r.trade_count:>7}{r.win_rate:>7.0%}{r.total_return:>10.2f}"
+        print(f"{engine_name:<20}{strategy_name:<16}{r.stats.trade_count:>7}{r.stats.win_rate:>7.0%}{r.stats.total_return:>10.2f}"
               f"{r.cagr:>8.1%}{r.sharpe_ratio:>8.2f}{r.max_drawdown:>8.1%}{r.exposure:>8.1%}")
 
     good = [x for x in rows if not isinstance(x[2], str)]
     if good:
-        best = max(good, key=lambda x: x[2].total_return)
-        print(f"\nBest net profit: {best[1]} with '{best[0]}' -> ${best[2].total_return:,.2f}")
+        best = max(good, key=lambda x: x[2].stats.total_return)
+        print(f"\nBest net profit: {best[1]} with '{best[0]}' -> ${best[2].stats.total_return:,.2f}")
     print("Reminder: one year on a few symbols is a small sample. Don't tune on it.")
 
 

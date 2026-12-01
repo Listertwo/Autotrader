@@ -11,13 +11,18 @@ from models.results import BacktestResults
 DAYS = pd.date_range("2026-01-01", periods=60, freq="B")
 
 
-def build(trade_script, equity_path=None):
-    """trade_script: list of (buy_day_index, sell_day_index, buy_price, sell_price)."""
+def build(trade_script, equity_path=None, strategies=None):
+    """
+    trade_script: list of (buy_day_index, sell_day_index, buy_price, sell_price).
+    strategies: optional list of labels, one per trade, recorded on each Trade.
+    """
     p = Portfolio(10000)
     events = {}
+    labels = {}
     for sym_i, (b, s, bp, sp) in enumerate(trade_script):
         events.setdefault(b, []).append(("buy", f"S{sym_i}", bp))
         events.setdefault(s, []).append(("sell", f"S{sym_i}", sp))
+        labels[f"S{sym_i}"] = strategies[sym_i] if strategies else ""
     prices = {}
     for i, day in enumerate(DAYS):
         for kind, sym, price in events.get(i, []):
@@ -26,15 +31,16 @@ def build(trade_script, equity_path=None):
                 p.sell(sym, day, price)
         for kind, sym, price in events.get(i, []):
             if kind == "buy":
-                p.buy(sym, day, price, 0.20)
+                p.buy(sym, day, price, 0.20, labels[sym])
         p.snapshot(day, prices or {"X": 1.0})
     p.close(DAYS[-1], prices)
     return p
 
 
 def numeric_fields(r):
-    skip = {"trades", "winning_trades", "losing_trades", "drawdown", "sharpe_rating", "profit_rating"}
-    return {k: v for k, v in vars(r).items() if k not in skip}
+    skip = {"trades", "winning_trades", "losing_trades", "drawdown", "sharpe_rating", "profit_rating", "stats", "by_strategy"}
+    fields = {**vars(r), **vars(r.stats)}      # portfolio-level fields plus the trade stats
+    return {k: v for k, v in fields.items() if k not in skip}
 
 
 def assert_no_nan(r):
@@ -45,7 +51,7 @@ def assert_no_nan(r):
 def test_empty_portfolio():
     r = BacktestResults.from_portfolio(Portfolio(10000))
     assert_no_nan(r)
-    assert r.trade_count == 0 and r.sharpe_rating == "N/A" and r.profit_rating == "N/A"
+    assert r.stats.trade_count == 0 and r.sharpe_rating == "N/A" and r.stats.profit_rating == "N/A"
     str(r)
 
 
@@ -61,17 +67,17 @@ def test_history_but_no_trades():
 def test_single_winning_trade():
     r = BacktestResults.from_portfolio(build([(5, 30, 100.0, 120.0)]))
     assert_no_nan(r)
-    assert r.trade_count == 1 and r.wins == 1 and r.losses == 0 and r.win_rate == 1.0
-    assert r.total_return > 0 and r.largest_win == r.total_return
-    assert r.profit_factor == float("inf")           # no losses at all
+    assert r.stats.trade_count == 1 and r.stats.wins == 1 and r.stats.losses == 0 and r.stats.win_rate == 1.0
+    assert r.stats.total_return > 0 and r.stats.largest_win == r.stats.total_return
+    assert r.stats.profit_factor == float("inf")           # no losses at all
     str(r)
 
 
 def test_single_losing_trade():
     r = BacktestResults.from_portfolio(build([(5, 30, 100.0, 80.0)]))
     assert_no_nan(r)
-    assert r.losses == 1 and r.wins == 0 and r.win_rate == 0.0
-    assert r.profit_factor == 0.0 and r.profit_rating == "Losing"
+    assert r.stats.losses == 1 and r.stats.wins == 0 and r.stats.win_rate == 0.0
+    assert r.stats.profit_factor == 0.0 and r.stats.profit_rating == "Losing"
     assert r.max_drawdown < 0 and r.recovery < 0     # lost money: negative recovery
     str(r)
 
@@ -79,19 +85,19 @@ def test_single_losing_trade():
 def test_mixed_trades_statistics():
     r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 120.0), (25, 40, 100.0, 90.0), (42, 55, 50.0, 60.0)]))
     assert_no_nan(r)
-    assert r.trade_count == 3 and r.wins == 2 and r.losses == 1
-    assert abs(r.win_rate - 2 / 3) < 1e-9
-    assert abs(r.total_return - sum(t.profit for t in r.trades)) < 1e-9
-    assert abs(r.gross_profit - sum(t.profit for t in r.winning_trades)) < 1e-9
-    assert abs(r.profit_factor - r.gross_profit / r.gross_loss) < 1e-9
-    assert abs(r.final_cash - r.initial_cash - r.total_return) < 1e-6
-    assert r.largest_win >= r.average_win > 0 > r.average_loss >= r.largest_loss
-    assert r.shortest_holding <= r.average_holding <= r.longest_holding
+    assert r.stats.trade_count == 3 and r.stats.wins == 2 and r.stats.losses == 1
+    assert abs(r.stats.win_rate - 2 / 3) < 1e-9
+    assert abs(r.stats.total_return - sum(t.profit for t in r.stats.trades)) < 1e-9
+    assert abs(r.stats.gross_profit - sum(t.profit for t in r.stats.winning_trades)) < 1e-9
+    assert abs(r.stats.profit_factor - r.stats.gross_profit / r.stats.gross_loss) < 1e-9
+    assert abs(r.final_cash - r.initial_cash - r.stats.total_return) < 1e-6
+    assert r.stats.largest_win >= r.stats.average_win > 0 > r.stats.average_loss >= r.stats.largest_loss
+    assert r.stats.shortest_holding <= r.stats.average_holding <= r.stats.longest_holding
 
 
 def test_break_even_trade_is_neither_win_nor_loss():
     r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 100.0)]))
-    assert r.wins == 0 and r.losses == 0 and r.winning_trades == []
+    assert r.stats.wins == 0 and r.stats.losses == 0 and r.stats.winning_trades == []
 
 
 def test_exposure_is_between_zero_and_one_even_with_overlap():
@@ -113,6 +119,30 @@ def test_printing_works():
     text = str(r)
     assert "BACKTEST RESULTS" in text and "Recovery Factor" in text
     r.print_trades()
+
+
+
+# ------------------------------------------------------------- per-strategy results
+def test_by_strategy_splits_trades_and_adds_up():
+    script = [(5, 20, 100.0, 120.0), (25, 40, 100.0, 90.0), (42, 55, 50.0, 60.0)]
+    r = BacktestResults.from_portfolio(build(script, strategies=["SMA", "RSI", "SMA"]))
+    assert set(r.by_strategy) == {"SMA", "RSI"}
+    assert r.by_strategy["SMA"].trade_count == 2 and r.by_strategy["RSI"].trade_count == 1
+    assert sum(s.trade_count for s in r.by_strategy.values()) == r.stats.trade_count
+    assert abs(sum(s.total_return for s in r.by_strategy.values()) - r.stats.total_return) < 1e-9
+    assert r.by_strategy["RSI"].wins == 0 and r.by_strategy["RSI"].losses == 1
+
+
+def test_by_strategy_is_empty_without_trades():
+    r = BacktestResults.from_portfolio(Portfolio(10000))
+    assert r.by_strategy == {}
+    assert "BY STRATEGY" in str(r)
+
+
+def test_strategy_table_lists_every_label():
+    r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 120.0), (25, 40, 100.0, 90.0)], strategies=["SMA", "RSI"]))
+    table = r.strategy_table()
+    assert "SMA" in table and "RSI" in table
 
 
 if __name__ == "__main__":
