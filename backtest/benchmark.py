@@ -28,7 +28,7 @@ def buy_and_hold(data, symbols, initial_cash, commission=0.0, slippage_bps=0.0) 
 		entry_price[symbol] = df["Open"].iloc[0] * (1 + slippage_bps / 10000)
 		shares[symbol] = (cash_each - commission) / entry_price[symbol]
 
-	closes = pd.concat({symbol: data[symbol]["Close"].loc[start:] for symbol in symbols}, axis=1)
+	closes = pd.concat({symbol: data[symbol]["Close"].loc[start:] for symbol in symbols}, axis=1, sort=True)
 	closes = closes.ffill()
 
 	values = closes * pd.Series(shares)
