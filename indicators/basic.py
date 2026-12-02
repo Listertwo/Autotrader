@@ -487,8 +487,8 @@ def add_macd(df: pd.DataFrame, fast_period: int = 12, slow_period: int = 26, sig
 	if fast_period <= 0 or slow_period <= 0 or signal_period <= 0:
 		raise ValueError("fast_period, slow_period, and signal_period must be greater than zero")
 	
-	fast_ema = df[column].ewm(alpha=1/fast_period, adjust=False, min_periods=fast_period).mean()
-	slow_ema = df[column].ewm(alpha=1/slow_period, adjust=False, min_periods=slow_period).mean()
+	fast_ema = df[column].ewm(span=fast_period, adjust=False, min_periods=fast_period).mean()
+	slow_ema = df[column].ewm(span=slow_period, adjust=False, min_periods=slow_period).mean()
 	macd = fast_ema - slow_ema
 	signal = macd.ewm(span=signal_period, adjust=False).mean()
 	histogram = macd - signal

@@ -16,6 +16,10 @@ class BaseRsiStrategy(Strategy):
 		if not isinstance(period, int) or period <= 0:
 			raise TypeError("period must be a positive integer")
 
+	@property
+	def warmup(self) -> int:
+		return self.params["period"] + 2
+
 	def _prepare_rsi(self, df: pd.DataFrame) -> tuple[pd.DataFrame, str]:
 		"""
 		Prepare the DataFrame by adding the RSI column if it doesn't exist.
@@ -131,6 +135,10 @@ class BaseMacdStrategy(Strategy):
 			raise ValueError("fast, slow, and signal must all be positive integers")
 		if fast >= slow:
 			raise ValueError("the fast period must be lower than the slow period")
+
+	@property
+	def warmup(self) -> int:
+		return self.params["slow"] + 1
 	
 	def _prepare_macd(self, df: pd.DataFrame) -> tuple[pd.DataFrame, str, str, str]:
 		"""
@@ -257,6 +265,10 @@ class BaseStochasticStrategy(Strategy):
 			raise TypeError("k_period and d_period must both be positive integers")
 		if k_period <= 0 or d_period <= 0:
 			raise ValueError("k_period and d_period must both be positive integers")
+
+	@property
+	def warmup(self) -> int:
+		return self.params["k_period"] + self.params["d_period"]
 
 	def _prepare_stochastic(self, df: pd.DataFrame) -> tuple[pd.DataFrame, str, str]:
 		"""

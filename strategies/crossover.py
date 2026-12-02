@@ -14,7 +14,11 @@ class SmaCrossoverStrategy(Strategy):
     def validate(self):
         if self.params["fast"] >= self.params["slow"]:
             raise ValueError("fast must be shorter than slow")
-    
+
+    @property
+    def warmup(self) -> int:
+        return self.params["slow"] + 1
+
     def generate_signals(self, df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
         """
         Generate trading signals based on moving average crossovers.
@@ -63,6 +67,10 @@ class EmaCrossoverStrategy(Strategy):
     def validate(self):
         if self.params["fast"] >= self.params["slow"]:
             raise ValueError("fast must be shorter than slow")
+
+    @property
+    def warmup(self) -> int:
+        return self.params["slow"] + 1
 
     def generate_signals(self, df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
         """

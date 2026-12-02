@@ -65,7 +65,7 @@ class BacktestEngine:
 
 		for symbol, df in signals.items():
 			pending = df["Signal"].shift(1, fill_value=0)
-			strategy = by_symbol[symbol]
+			strategy = by_symbol[symbol].label
 			
 			if df["Signal"].iloc[-1] != 0:
 				logger.info("Dropping %s signal on the last bar (%s): no next open to fill at", symbol, df.index[-1])
@@ -74,7 +74,7 @@ class BacktestEngine:
 				events.append(
 					MarketEvent(
 						date = index,
-						strategy = strategy.label,
+						strategy = strategy,
 						symbol = symbol,
 						close = row["Close"],
 						open = row["Open"],
@@ -101,7 +101,7 @@ class BacktestEngine:
 					raise ValueError(f"{symbol} is assigned to more than one strategy")
 				if symbol not in data:
 					raise ValueError(f"no data for {symbol} ({a.strategy.label})")
-				by_symbol[symbol] = a.strategy
+				by_symbol[symbol] = a
 				rank[symbol] = (i, j)
 		return by_symbol, rank
 
@@ -122,10 +122,10 @@ class BacktestEngine:
 		by_symbol, rank = self._index_assignments(assignments, data)
 
 		signals = {}
-		for symbol, strategy in by_symbol.items():
+		for symbol, a in by_symbol.items():
 			df = data[symbol]
-			df, buy, sell = strategy.generate_signals(df)
-			signals[symbol] = strategy.apply_signals(df, buy, sell)
+			df, buy, sell = a.strategy.generate_signals(df)
+			signals[symbol] = a.strategy.apply_signals(df, buy, sell)
 			logger.info("Signals for %s: %d buy, %d sell (%d bars)", symbol, (signals[symbol]["Signal"] == 1).sum(), (signals[symbol]["Signal"] == -1).sum(), len(signals[symbol]))
 
 		events = self._build_events(signals, by_symbol)
@@ -136,7 +136,7 @@ class BacktestEngine:
 
 		symbols_by_label = {}
 		for a in assignments:
-			symbols_by_label.setdefault(a.strategy.label, []).extend(a.symbols)
+			symbols_by_label.setdefault(a.label, []).extend(a.symbols)
 		strategy_benchmarks = {label: buy_and_hold(data, symbols, self.initial_cash, self.commission, self.slippage_bps) for label, symbols in symbols_by_label.items()}
 		
 		logger.info("Backtest finished | %d events | %s to %s | %d trade(s) | final cash=$%.2f", len(events), events[0].date if events else "n/a", events[-1].date if events else "n/a", len(portfolio.trades), portfolio.cash)

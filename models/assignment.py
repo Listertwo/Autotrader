@@ -5,3 +5,8 @@ from strategies.base import Strategy
 class Assignment:
 	strategy: Strategy
 	symbols: list[str] = field(default_factory=list)
+	interval: str = "1d"
+
+	@property
+	def label(self) -> str:
+		return f"{self.strategy.label}@{self.interval}"

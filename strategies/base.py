@@ -16,6 +16,11 @@ class Strategy(ABC):
 
     def validate(self):
         """Override to check parameter combinations"""
+
+    @property
+    def warmup(self) -> int:
+        """Bars of history needed before this strategy can produce its first signal."""
+        raise NotImplementedError(f"{type(self).__name__} must define warmup")
     
     @property
     def label(self) -> str:
