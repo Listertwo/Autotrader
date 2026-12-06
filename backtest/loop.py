@@ -1,0 +1,65 @@
+import pandas as pd
+
+from backtest.portfolio import Portfolio
+from broker.base import Broker
+from data.feed import DataFeed
+from models.assignment import Assignment
+from models.order import Order
+from risk.allocation import Allocator
+from risk.riskclass import Risk
+
+class TradingLoop:
+    """
+    One bar at a time: fill ealier orders at today's open, value the portfolio at the close,
+    then turn today's signals into orders for the next bar. Backtest, paper and live differ
+    only in the feed and broker they are given.
+    """
+
+    def __init__(self, feed: DataFeed, broker: Broker, portfolio: Portfolio, risk: Risk, allocator: Allocator):
+        self.feed = feed
+        self.broker = broker
+        self.portfolio = portfolio
+        self.risk = risk
+        self.allocator = allocator
+
+    def run(self, by_symbol: dict[str, Assignment], rank: dict[str, tuple[int, int]], signals: dict[str, pd.Series]) -> Portfolio:
+        last_prices: dict[str, float] = {}
+        last_date = None
+
+        for date in self.feed.dates():
+            bars = self.feed.bars(date)
+
+            # 1. Fill orders from earlier bars at today's open: sells first, then buys in config order.
+            fills = self.broker.process(date, bars)
+            for fill in fills:
+                if fill.order.side == "sell":
+                    self.portfolio.sell(fill.order.symbol, date, fill.price)
+
+            buy_fills = sorted((f for f in fills if f.order.side =="buy"), key=lambda f: rank[f.order.symbol])
+            for fill in buy_fills:
+                symbol = fill.order.symbol
+                volatility = self.risk.volatility(self.feed.history(symbol, date), date)
+                allocation = self.allocator.calculate(volatility)
+                self.portfolio.buy(symbol, date, fill.price, allocation, fill.order.strategy)
+
+            # 2. Value at the close
+            for symbol, bar in bars.items():
+                last_prices[symbol] = bar["close"]
+            self.portfolio.snapshot(date, last_prices)
+            last_date = date
+
+            # 3. Today's signals become orders for the next bar (only orders that can act)
+            for symbol in sorted(bars, key=lambda s: rank[s]):
+                signal = signals[symbol].get(date, 0)
+                holding = self.portfolio.positions.get(symbol, {}).get("shares", 0) > 0
+                label = by_symbol[symbol].label
+                if signal == -1 and holding:
+                    self.broker.submit(Order(symbol=symbol, side="sell", strategy=label, date=date))
+                elif signal == 1 and not holding:
+                    self.broker.submit(Order(symbol=symbol, side="buy", strategy=label, date=date))
+
+        self.broker.cancel_all()
+        if last_date is not None:
+            self.portfolio.close(last_date, last_prices)
+
+        return self.portfolio
