@@ -44,7 +44,7 @@ class TradingLoop:
 
             # 2. Value at the close
             for symbol, bar in bars.items():
-                last_prices[symbol] = bar["close"]
+                last_prices[symbol] = bar["Close"]
             self.portfolio.snapshot(date, last_prices)
             last_date = date
 

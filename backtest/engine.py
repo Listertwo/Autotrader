@@ -62,7 +62,7 @@ class BacktestEngine:
 		feed = HistoricalFeed({symbol: data[symbol] for symbol in by_symbol})
 		broker = SimBroker(self.slippage_bps)
 		portfolio = Portfolio(self.initial_cash, self.commission)
-		loop = TradingLoop(feed, broker, portfolio, self.commission)
+		loop = TradingLoop(feed, broker, portfolio, self.risk, self.allocator)
 		portfolio = loop.run(by_symbol, rank, {symbol: df["Signal"] for symbol, df in signals.items()})
 
 		benchmark = buy_and_hold(data, list(by_symbol), self.initial_cash, self.commission, self.slippage_bps)
