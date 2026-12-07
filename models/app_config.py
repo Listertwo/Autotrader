@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+MODES = ("backtest", "paper", "live")
+
+@dataclass(frozen=True)
+class PortfolioConfig:
+    initial_cash: float = 10_000.0
+    commission: float = 0.0
+    slippage_bps: float = 0.0
+
+    def __post_init__(self):
+        if self.initial_cash <= 0:
+            raise ValueError("portfolio.initial_cash must be positive")
+        if self.commission < 0 or self.slippage_bps < 0:
+            raise ValueError("portfolio.commission and portfolio.slippage_bps can't be negative")
+
+@dataclass(frozen=True)
+class RiskConfig:
+    target_risk: float = 0.02
+    min_allocation: float = 0.0
+    max_allocation: float = 0.25
+    max_volatility: float = 0.5
+    lookback: int | None = None
+
+@dataclass(frozen=True)
+class DataConfig:
+    source: str = "yfinace"
+    interval: str = "1d"
+    period: str = "5y"
+
+@dataclass(frozen=True)
+class StrategyConfig:
+    class_name: str
+    symbols: list[str]
+    params: dict = field(default_factory=dict)
+    enabled: bool = True
+    max_captal: float | None = None
+    interval: str | None = None
+
+    def __post_init__(self):
+        if not self.symbols:
+            raise ValueError(f"{self.clas_name}: symbols can't be empty")
+        if self.max_captal is not None and not 0 < self.max_captal <= 1:
+            raise ValueError(f"{self.class_name}: max_capital must be between 0 and 1")
+
+@dataclass
+class BrokerConfig:
+    name: str | None = None
+
+@dataclass
+class AppConfig:
+    strategies: list[StrategyConfig]
+    mode: str = "backtest"
+    portfolio: PortfolioConfig = field(default_factory=PortfolioConfig)
+    risk: RiskConfig = field(default_factory=RiskConfig)
+    data: DataConfig = field(default_factory=DataConfig)
+    broker: BrokerConfig = field(default_factory=BrokerConfig)
+
+    def __post_init__(self):
+        if self.mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}, got {self.mode!r}")
+
+        enabled = [s for s in self.strategies if s.enabled]
+        if not enabled:
+            raise ValueError("no enabled strategies")
+
+        seen: dict[str, str] = {}
+        for s in enabled:
+            for symbol in s.symbols:
+                if symbol in seen:
+                    raise ValueError(f"{symbol} is on both {seen[symbol]} and s.class_name")
+                seen[symbol] = s.class_name
+
+        budgets = [s.max_captal for s in enabled if s.max_capital is not None]
+        if sum(budgets) > 1 + 1e-9:
+            raise ValueError(f"max_capital adds up to {sum(budgets):.2f}; it can be at most 1")

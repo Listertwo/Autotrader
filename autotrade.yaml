@@ -1,0 +1,27 @@
+mode: backtest
+portfolio:
+  initial_cash: 100000
+  commission: 0.0
+  slippage_bps: 5
+risk:
+  target_risk: 0.02
+  min_allocation: 0.0
+  max_allocation: 0.25
+  max_volatility: 0.5
+  lookback: null
+data:
+  source: yfinance
+  interval: 1d
+  period: 5y
+strategies:
+  - class: SmaCrossoverStrategy
+    enabled: true
+    params: {fast: 10, slow: 30}
+    symbols: [AAPL, MSFT, NVDA]
+    max_capital: 0.33
+  - class: GoldenCrossStrategy
+    enabled: true
+    symbols: [SPY]
+    max_capital: 0.33
+broker:
+  name: null
