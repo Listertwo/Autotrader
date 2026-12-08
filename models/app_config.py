@@ -26,7 +26,7 @@ class RiskConfig:
 
 @dataclass(frozen=True)
 class DataConfig:
-    source: str = "yfinace"
+    source: str = "yfinance"
     interval: str = "1d"
     period: str = "5y"
 
@@ -36,20 +36,20 @@ class StrategyConfig:
     symbols: list[str]
     params: dict = field(default_factory=dict)
     enabled: bool = True
-    max_captal: float | None = None
+    max_capital: float | None = None
     interval: str | None = None
 
     def __post_init__(self):
         if not self.symbols:
-            raise ValueError(f"{self.clas_name}: symbols can't be empty")
-        if self.max_captal is not None and not 0 < self.max_captal <= 1:
+            raise ValueError(f"{self.class_name}: symbols can't be empty")
+        if self.max_capital is not None and not 0 < self.max_captal <= 1:
             raise ValueError(f"{self.class_name}: max_capital must be between 0 and 1")
 
-@dataclass
+@dataclass(frozen=True)
 class BrokerConfig:
     name: str | None = None
 
-@dataclass
+@dataclass(frozen=True)
 class AppConfig:
     strategies: list[StrategyConfig]
     mode: str = "backtest"
@@ -70,9 +70,9 @@ class AppConfig:
         for s in enabled:
             for symbol in s.symbols:
                 if symbol in seen:
-                    raise ValueError(f"{symbol} is on both {seen[symbol]} and s.class_name")
+                    raise ValueError(f"{symbol} is on both {seen[symbol]} and {s.class_name}")
                 seen[symbol] = s.class_name
 
-        budgets = [s.max_captal for s in enabled if s.max_capital is not None]
+        budgets = [s.max_capital for s in enabled if s.max_capital is not None]
         if sum(budgets) > 1 + 1e-9:
             raise ValueError(f"max_capital adds up to {sum(budgets):.2f}; it can be at most 1")
