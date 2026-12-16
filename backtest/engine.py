@@ -23,6 +23,11 @@ class BacktestEngine:
 		self.allocator = Allocator(target_risk=target_risk, min_allocation=min_allocation, max_allocation=max_allocation, max_volatility=max_volatility)
 		self.risk = Risk(annualize=annualize, trading_periods=trading_periods, lookback=lookback)
 
+	@classmethod
+	def from_config(cls, config) -> "BacktestEngine":
+		p, r = config.portfolio, config.risk
+		return cls(initial_cash=p.initial_cash, commission=p.commission, slippage_bps=p.slippage_bps, target_risk=r.target_risk, min_allocation=r.min_allocation, max_allocation=r.max_allocation, max_volatility=r.max_volatility, lookback=r.lookback)
+	
 	def _index_assignments(self, assignments, data):
 		by_symbol = {}
 		rank = {}

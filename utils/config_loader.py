@@ -26,7 +26,7 @@ def _build(cls, raw, where: str, floats: tuple[str, ...] =()):
         if values.get(key) is not None:
             try:
                 values[key] = float(values[key])
-            except:
+            except (TypeError, ValueError):
                 raise ConfigError(f"{where}.{key} must be a number, got {values[key]!r}") from None
 
     try:
@@ -34,11 +34,11 @@ def _build(cls, raw, where: str, floats: tuple[str, ...] =()):
     except TypeError as e:
         allowed = ", ".join(f.name for f in fields(cls))
         raise ConfigError(f"{where}: {e}. Allowed keys: {allowed}") from None
-    except:
-        raise ValueError(f"{where}: {e}") from None
+    except ConfigError as e:
+        raise ConfigError(f"{where}: {e}") from None
 
 def _strategy(raw, i: int) -> StrategyConfig:
-    where = f"startegies[{i}]"
+    where = f"strategies[{i}]"
     if not isinstance(raw, dict):
         raise ConfigError(f"{where} must be a set of key: value lines")
     values = dict(raw)
@@ -78,7 +78,9 @@ def load_config(path: str | Path) -> AppConfig:
             data=_build(DataConfig, raw.get("data"), "data"),
             broker=_build(BrokerConfig, raw.get("broker"), "broker"),
         )
-    except:
+    except ConfigError:
+        raise
+    except ValueError as e:
         raise ConfigError(str(e)) from None
 
     for s in config.strategies:

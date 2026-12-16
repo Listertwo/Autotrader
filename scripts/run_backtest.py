@@ -30,19 +30,29 @@ ENGINE = dict(initial_cash=10_000, commission=0.0, slippage_bps=5)
 # ---------------------------------------------------------------------------
 
 
-def load_data(symbols: list[str]):
+def setup():
+    """(assignments, engine, period, interval): from --config FILE if given, else the SETTINGS block."""
+    if "--config" in sys.argv:
+        from utils.config_loader import load_config, assignments_from
+        config = load_config(sys.argv[sys.argv.index("--config") + 1])
+        return assignments_from(config), BacktestEngine.from_config(config), config.data.period, config.data.interval
+    return ASSIGNMENTS, BacktestEngine(**ENGINE), PERIOD, INTERVAL
+
+
+def load_data(symbols: list[str], period: str, interval: str):
     if "--offline" in sys.argv:
         from tests._helpers import make_universe
         return make_universe(symbols, bars=1250)
     from data.downloader import get_data
-    return get_data(symbols, period=PERIOD, interval=INTERVAL)
+    return get_data(symbols, period=period, interval=interval)
 
 
 def main():
-    symbols = [symbol for a in ASSIGNMENTS for symbol in a.symbols]
-    data = load_data(symbols)
+    assignments, engine, period, interval = setup()
+    symbols = [symbol for a in assignments for symbol in a.symbols]
+    data = load_data(symbols, period, interval)
 
-    results = BacktestEngine(**ENGINE).run(ASSIGNMENTS, data)
+    results = engine.run(assignments, data)
 
     print(results)
     if "--trades" in sys.argv:

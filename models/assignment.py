@@ -6,6 +6,7 @@ class Assignment:
 	strategy: Strategy
 	symbols: list[str] = field(default_factory=list)
 	interval: str = "1d"
+	max_capital: float | None = None
 
 	@property
 	def label(self) -> str:

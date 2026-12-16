@@ -42,7 +42,7 @@ class StrategyConfig:
     def __post_init__(self):
         if not self.symbols:
             raise ValueError(f"{self.class_name}: symbols can't be empty")
-        if self.max_capital is not None and not 0 < self.max_captal <= 1:
+        if self.max_capital is not None and not 0 < self.max_capital <= 1:
             raise ValueError(f"{self.class_name}: max_capital must be between 0 and 1")
 
 @dataclass(frozen=True)
