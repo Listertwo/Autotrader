@@ -219,8 +219,8 @@ class BacktestResults:
 		for label, s in self.by_strategy.items():
 			b = self.strategy_benchmarks.get(label)
 			bh = f"{b.total_return:>10.2%}" if b else f"{'n/a':>10}"
-			bu = budget_return(label)
-			bud = f"{bu:>8.1%}" if bu else f"{'n/a':>8}"
+			bu = self.budget_return(label)
+			bud = f"{bu:>8.1%}" if bu is not None else f"{'n/a':>8}"
 			rows.append(f"{label:<32}{s.trade_count:>7}{s.win_rate:>8.1%}{s.total_return:>13,.2f}{bud}"
 						f"{s.profit_factor:>7.2f}{s.expectancy:>10,.2f}{self.pnl_drawdowns.get(label, 0.0):>11,.2f}{bh}")
 		return "\n".join(rows)
