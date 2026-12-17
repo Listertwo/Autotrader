@@ -11,7 +11,7 @@ from backtest.portfolio import Portfolio
 @dataclass
 class BacktestResults:
 	@classmethod
-	def from_portfolio(cls, portfolio: Portfolio, benchmark: Benchmark | None = None, strategy_benchmarks: dict[str, Benchmark] | None = None) -> BacktestResults:
+	def from_portfolio(cls, portfolio: Portfolio, benchmark: Benchmark | None = None, strategy_benchmarks: dict[str, Benchmark] | None = None, budgets: dict[str, float | None] | None = None) -> BacktestResults:
 		trades = portfolio.trades
 		cash = portfolio.cash
 		returns = pd.Series(portfolio.returns())
@@ -42,7 +42,8 @@ class BacktestResults:
 			exposure = cls.calculate_exposure(portfolio),
 			recovery = cls.calculate_recovery(portfolio),
 			benchmark = benchmark,
-			strategy_benchmarks = strategy_benchmarks or {}
+			strategy_benchmarks = strategy_benchmarks or {},
+			budgets = budgets or {}
 		)
 
 	@staticmethod
@@ -213,12 +214,14 @@ class BacktestResults:
 		)
 
 	def strategy_table(self) -> str:
-		header = f"{'Strategy':<32}{'Trades':>7}{'Win %':>8}{'Net P&L':>13}{'PF':>7}{'Expect.':>10}{'Max DD $':>11}{'B&H %':>10}"
+		header = f"{'Strategy':<32}{'Trades':>7}{'Win %':>8}{'Net P&L':>13}{'Budget':>8}{'PF':>7}{'Expect.':>10}{'Max DD $':>11}{'B&H %':>10}"
 		rows = [header, "-" * len(header)]
 		for label, s in self.by_strategy.items():
 			b = self.strategy_benchmarks.get(label)
 			bh = f"{b.total_return:>10.2%}" if b else f"{'n/a':>10}"
-			rows.append(f"{label:<32}{s.trade_count:>7}{s.win_rate:>8.1%}{s.total_return:>13,.2f}"
+			bu = budget_return(label)
+			bud = f"{bu:>8.1%}" if bu else f"{'n/a':>8}"
+			rows.append(f"{label:<32}{s.trade_count:>7}{s.win_rate:>8.1%}{s.total_return:>13,.2f}{bud}"
 						f"{s.profit_factor:>7.2f}{s.expectancy:>10,.2f}{self.pnl_drawdowns.get(label, 0.0):>11,.2f}{bh}")
 		return "\n".join(rows)
 	
@@ -227,6 +230,12 @@ class BacktestResults:
 			return ""
 		b = self.benchmark
 		return f"{b.total_return:.2%} | CAGR {b.cagr:.2%} | Max DD {b.max_drawdown:.2%}"
+
+	def budget_return(self, label: str) -> float | None:
+		budget = self.budgets.get(label)
+		if not budget or label not in self.by_strategy:
+			return None
+		return self.by_strategy[label].total_return / (budget * self.initial_cash)
 	
 	def print_trades(self):
 		print("\nTrades")
@@ -264,3 +273,4 @@ class BacktestResults:
 
 	benchmark: Benchmark | None = None
 	strategy_benchmarks: dict[str, Benchmark] = field(default_factory=dict)
+	budgets: dict[str, float | None] = field(default_factory=dict)
