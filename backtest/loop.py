@@ -22,6 +22,13 @@ class TradingLoop:
         self.risk = risk
         self.allocator = allocator
 
+    @staticmethod
+    def _slice(assignment):
+        """Share of equity one symbol may use: its strategy's budget split equally, or None (no budget)."""
+        if assignment.max_capital is None:
+            return None
+        return assignment.max_capital / len(assignment.symbols)
+
     def run(self, by_symbol: dict[str, Assignment], rank: dict[str, tuple[int, int]], signals: dict[str, pd.Series]) -> Portfolio:
         last_prices: dict[str, float] = {}
         last_date = None
@@ -39,7 +46,7 @@ class TradingLoop:
             for fill in buy_fills:
                 symbol = fill.order.symbol
                 volatility = self.risk.volatility(self.feed.history(symbol, date), date)
-                allocation = self.allocator.calculate(volatility)
+                allocation = self.allocator.calculate(volatility, self._slice(by_symbol[symbol]))
                 self.portfolio.buy(symbol, date, fill.price, allocation, fill.order.strategy)
 
             # 2. Value at the close
