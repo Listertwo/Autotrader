@@ -15,18 +15,18 @@ from utils.logger import logger
 
 
 class BacktestEngine:
-	def __init__(self, initial_cash: float = 10000, commission: float = 0.0, slippage_bps: float = 0.0, target_risk: float = 0.02, min_allocation: float = 0.0, max_allocation: float = 0.25, max_volatility: float = 0.50, annualize: bool = True, trading_periods: int = 252, lookback: int | None = None):
+	def __init__(self, initial_cash: float = 10000, commission: float = 0.0, slippage_bps: float = 0.0, target_risk: float = 0.02, min_allocation: float = 0.0, max_allocation: float = 0.25, max_volatility: float = 0.50, target_volatility: float = 0.25, annualize: bool = True, trading_periods: int = 252, lookback: int | None = None):
 		self.initial_cash = initial_cash
 		self.commission = commission
 		self.slippage_bps = slippage_bps
 
-		self.allocator = Allocator(target_risk=target_risk, min_allocation=min_allocation, max_allocation=max_allocation, max_volatility=max_volatility)
+		self.allocator = Allocator(target_risk=target_risk, min_allocation=min_allocation, max_allocation=max_allocation, max_volatility=max_volatility, target_volatility=target_volatility)
 		self.risk = Risk(annualize=annualize, trading_periods=trading_periods, lookback=lookback)
 
 	@classmethod
 	def from_config(cls, config) -> "BacktestEngine":
 		p, r = config.portfolio, config.risk
-		return cls(initial_cash=p.initial_cash, commission=p.commission, slippage_bps=p.slippage_bps, target_risk=r.target_risk, min_allocation=r.min_allocation, max_allocation=r.max_allocation, max_volatility=r.max_volatility, lookback=r.lookback)
+		return cls(initial_cash=p.initial_cash, commission=p.commission, slippage_bps=p.slippage_bps, target_risk=r.target_risk, min_allocation=r.min_allocation, max_allocation=r.max_allocation, max_volatility=r.max_volatility, target_volatility=r.target_volatility, lookback=r.lookback)
 	
 	def _index_assignments(self, assignments, data):
 		by_symbol = {}
