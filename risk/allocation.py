@@ -2,7 +2,7 @@ from utils.logger import logger
 
 
 class Allocator:
-	def __init__(self, target_risk: float = 0.02, min_allocation: float = 0.0, max_allocation: float = 0.25, max_volatility: float = 0.50):
+	def __init__(self, target_risk: float = 0.02, min_allocation: float = 0.0, max_allocation: float = 0.25, max_volatility: float = 0.50, target_volatility: float = 0.25):
 		if not isinstance(target_risk, (int, float)):
 			raise TypeError("target_risk must be a number")
 		if target_risk <= 0:
@@ -24,13 +24,16 @@ class Allocator:
 			raise TypeError("max_volatility must be a float")
 		if max_volatility <= 0:
 			raise ValueError("max_volatility must be positive")
+		if not isinstance(target_volatility, (int, float)) or target_volatility <= 0:
+			raise ValueError("target_volatility must be a positive number")
 		
 		self.target_risk = float(target_risk)
 		self.min_allocation = min_allocation
 		self.max_allocation = max_allocation
 		self.max_volatility = max_volatility
+		self.target_volatility = target_volatility
 
-	def calculate(self, volatility: float) -> float:
+	def calculate(self, volatility: float, budget: float | None = None) -> float:
 		
 
 		if not isinstance(volatility, (int, float)):
@@ -43,8 +46,12 @@ class Allocator:
 		if volatility > self.max_volatility:
 			logger.info("Allocation 0.0: volatility %.4f is above max_volatility %.4f", volatility, self.max_volatility)
 			return 0.0
-		
-		raw_allocation = self.target_risk / volatility
+
+		if budget is None:
+			raw_allocation = self.target_risk / volatility
+		else:
+			raw_allocation = budget * min(1.0, self.target_volatility / volatility)
+			
 		allocation = min(raw_allocation, self.max_allocation)
 
 		if raw_allocation > self.max_allocation:
