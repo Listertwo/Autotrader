@@ -22,6 +22,7 @@ class RiskConfig:
     min_allocation: float = 0.0
     max_allocation: float = 0.25
     max_volatility: float = 0.5
+    target_volatility: float = 0.25
     lookback: int | None = None
 
 @dataclass(frozen=True)
