@@ -27,6 +27,19 @@ class BacktestEngine:
 	def from_config(cls, config) -> "BacktestEngine":
 		p, r = config.portfolio, config.risk
 		return cls(initial_cash=p.initial_cash, commission=p.commission, slippage_bps=p.slippage_bps, target_risk=r.target_risk, min_allocation=r.min_allocation, max_allocation=r.max_allocation, max_volatility=r.max_volatility, target_volatility=r.target_volatility, lookback=r.lookback)
+
+	@staticmethod
+	def _budgets(assignments) -> dict[str, float | None]:
+		"""Each label's share of equity: summed over merged entries; None if any entry has no budget."""
+		budgets: dict[str, float | None] = {}
+		for a in assignments:
+			if a.label not in budgets:
+				budgets[a.label] = a.max_capital
+			elif budgets[a.label] is None or a.max_capital is None:
+				budgets[a.label] = None
+			else:
+				budgets[a.label] += a.max_capital
+		return budgets
 	
 	def _index_assignments(self, assignments, data):
 		by_symbol = {}
@@ -75,7 +88,12 @@ class BacktestEngine:
 		symbols_by_label = {}
 		for a in assignments:
 			symbols_by_label.setdefault(a.label, []).extend(a.symbols)
-		strategy_benchmarks = {label: buy_and_hold(data, symbols, self.initial_cash, self.commission, self.slippage_bps) for label, symbols in symbols_by_label.items()}
+
+		budgets = self._budgets(assignments)
+		strategy_benchmarks = {
+			label: buy_and_hold(data, symbols, self.initial_cash 8 (budgets[label] or 1.0), self.commission, self.slippage_bps)
+			for label, symbols in symbols_by_label.items()
+		}
 		
 		logger.info("Backtest finished | %d bars | %d trade(s) | final cash=$%.2f", len(portfolio.history), len(portfolio.trades), portfolio.cash)
 
