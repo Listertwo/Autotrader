@@ -34,7 +34,7 @@ def _build(cls, raw, where: str, floats: tuple[str, ...] =()):
     except TypeError as e:
         allowed = ", ".join(f.name for f in fields(cls))
         raise ConfigError(f"{where}: {e}. Allowed keys: {allowed}") from None
-    except ConfigError as e:
+    except ValueError as e:
         raise ConfigError(f"{where}: {e}") from None
 
 def _strategy(raw, i: int) -> StrategyConfig:
