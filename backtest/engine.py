@@ -91,10 +91,10 @@ class BacktestEngine:
 
 		budgets = self._budgets(assignments)
 		strategy_benchmarks = {
-			label: buy_and_hold(data, symbols, self.initial_cash 8 (budgets[label] or 1.0), self.commission, self.slippage_bps)
+			label: buy_and_hold(data, symbols, self.initial_cash * (budgets[label] or 1.0), self.commission, self.slippage_bps)
 			for label, symbols in symbols_by_label.items()
 		}
 		
 		logger.info("Backtest finished | %d bars | %d trade(s) | final cash=$%.2f", len(portfolio.history), len(portfolio.trades), portfolio.cash)
 
-		return BacktestResults.from_portfolio(portfolio, benchmark, strategy_benchmarks)
+		return BacktestResults.from_portfolio(portfolio, benchmark, strategy_benchmarks, budgets)
