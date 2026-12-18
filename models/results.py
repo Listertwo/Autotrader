@@ -11,7 +11,15 @@ from backtest.portfolio import Portfolio
 @dataclass
 class BacktestResults:
 	@classmethod
-	def from_portfolio(cls, portfolio: Portfolio, benchmark: Benchmark | None = None, strategy_benchmarks: dict[str, Benchmark] | None = None, budgets: dict[str, float | None] | None = None) -> BacktestResults:
+	def from_portfolio(
+		cls,
+		portfolio: Portfolio,
+		benchmark: Benchmark | None = None,
+		strategy_benchmarks: dict[str, Benchmark] | None = None,
+		budgets: dict[str, float | None] | None = None,
+		risk_events: list | None = None
+	) -> BacktestResults:
+		
 		trades = portfolio.trades
 		cash = portfolio.cash
 		returns = pd.Series(portfolio.returns())
@@ -43,7 +51,8 @@ class BacktestResults:
 			recovery = cls.calculate_recovery(portfolio),
 			benchmark = benchmark,
 			strategy_benchmarks = strategy_benchmarks or {},
-			budgets = budgets or {}
+			budgets = budgets or {},
+			risk_events = list(risk_events or [])
 		)
 
 	@staticmethod
@@ -210,6 +219,7 @@ class BacktestResults:
 			f"{'=' * 60}\n"
 			f"BY STRATEGY\n"
 			f"{self.strategy_table()}\n"
+			f"{self.risk_summary()}\n"
 			f"{'=' * 60}"
 		)
 
@@ -236,6 +246,19 @@ class BacktestResults:
 		if not budget or label not in self.by_strategy:
 			return None
 		return self.by_strategy[label].total_return / (budget * self.initial_cash)
+
+	def risk_summary(self, show: int = 10) -> str:
+		if not self.risk_events:
+			return ""
+		counts: dict[str, int] = {}
+		for _, limit, _ in self.risk_events:
+			kind = limit.split(" ")[0] if limit.stratwith(("daily", "max", "order")) else limit
+			counts[kind] = counts.get(kind, 0) + 1
+		lines = [f"{'=' * 60}", f"RISK EVENTS ({len(self.risk_events)}): " + ", ".join(f"{k} {n}" for k, n in counts.items())]
+		for date, limit, what in self.risk_events[-show:]:
+			day = date.date() if date is not None else "-"
+			lines.append(f"  {day}  {limit}: {what}")
+		return "\n".join(lines) + "\n"
 	
 	def print_trades(self):
 		print("\nTrades")
@@ -274,3 +297,4 @@ class BacktestResults:
 	benchmark: Benchmark | None = None
 	strategy_benchmarks: dict[str, Benchmark] = field(default_factory=dict)
 	budgets: dict[str, float | None] = field(default_factory=dict)
+	risk_events: list[tuple] = field(default_factory=list)
