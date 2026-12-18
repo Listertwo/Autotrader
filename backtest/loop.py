@@ -6,6 +6,7 @@ from data.feed import DataFeed
 from models.assignment import Assignment
 from models.order import Order
 from risk.allocation import Allocator
+from risk.manager import RiskLimits, RiskManager
 from risk.riskclass import Risk
 
 class TradingLoop:
@@ -15,7 +16,7 @@ class TradingLoop:
     only in the feed and broker they are given.
     """
 
-    def __init__(self, feed: DataFeed, broker: Broker, portfolio: Portfolio, risk: Risk, allocator: Allocator):
+    def __init__(self, feed: DataFeed, broker: Broker, portfolio: Portfolio, risk: Risk, allocator: Allocator, manager: RiskManager | None = None):
         self.feed = feed
         self.broker = broker
         self.portfolio = portfolio
@@ -29,7 +30,8 @@ class TradingLoop:
             return None
         return assignment.max_capital / len(assignment.symbols)
 
-    def run(self, by_symbol: dict[str, Assignment], rank: dict[str, tuple[int, int]], signals: dict[str, pd.Series]) -> Portfolio:
+    def run(self, by_symbol: dict[str, Assignment], rank: dict[str, tuple[int, int]], signals: dict[str, pd.Series], budgets: dict[str, float | None] | None = None) -> Portfolio:
+        budgets = budgets or {}
         last_prices: dict[str, float] = {}
         last_date = None
 
@@ -47,23 +49,39 @@ class TradingLoop:
                 symbol = fill.order.symbol
                 volatility = self.risk.volatility(self.feed.history(symbol, date), date)
                 allocation = self.allocator.calculate(volatility, self._slice(by_symbol[symbol]))
-                self.portfolio.buy(symbol, date, fill.price, allocation, fill.order.strategy)
+                equity = self.portfolio.equity()
+                label = fill.order.strategy
+                value, _ = self.manager.size_buy(
+                    target_value=equity * allocation,
+                    fill_price=fill.price,
+                    last_close=last_prices.get(symbol),
+                    equity=equity,
+                    strategy_exposure=self.portfolio.strategy_exposure(label, last_prices),
+                    strategy_budget=budgets.get(label),
+                )
+                self.portfolio.buy(symbol, date, fill.price, allocation, label, value)
 
             # 2. Value at the close
             for symbol, bar in bars.items():
                 last_prices[symbol] = bar["Close"]
             self.portfolio.snapshot(date, last_prices)
             last_date = date
+            self.manager.on_close(date, self.portfolio.equity())
 
             # 3. Today's signals become orders for the next bar (only orders that can act)
+            open_positions = sum(1 for p in self.portfolio.positions.values() if p.get("shares", 0) > 0)
+            pending_buys = sum(1 for o in self.broker.pending if o.side == "buy")
             for symbol in sorted(bars, key=lambda s: rank[s]):
                 signal = signals[symbol].get(date, 0)
                 holding = self.portfolio.positions.get(symbol, {}).get("shares", 0) > 0
                 label = by_symbol[symbol].label
-                if signal == -1 and holding:
+                if signal == -1 and holding and self.manager.can_sell()[0]:
                     self.broker.submit(Order(symbol=symbol, side="sell", strategy=label, date=date))
                 elif signal == 1 and not holding:
-                    self.broker.submit(Order(symbol=symbol, side="buy", strategy=label, date=date))
+                    allowed, _ = self.manager.can_open(open_positions, pending_buys)
+                    if allowed:
+                        self.broker.submit(Order(symbol=symbol, side="buy", strategy=label, date=date))
+                        pending_buys += 1
 
         self.broker.cancel_all()
         if last_date is not None:
