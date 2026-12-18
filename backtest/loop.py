@@ -22,6 +22,7 @@ class TradingLoop:
         self.portfolio = portfolio
         self.risk = risk
         self.allocator = allocator
+        self.manager = manager or RiskManager(RiskLimits(max_positions=None, max_order_pct=None, max_price_move=None, daily_loss=None, max_drawdown=None, max_errors=None))
 
     @staticmethod
     def _slice(assignment):
