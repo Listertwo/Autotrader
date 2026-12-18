@@ -18,7 +18,8 @@ class RunResults:
 		strategy_benchmarks: dict[str, Benchmark] | None = None,
 		budgets: dict[str, float | None] | None = None,
 		risk_events: list | None = None,
-		trading_periods: int = 252
+		trading_periods: int = 252,
+		recorder = None
 	) -> RunResults:
 		
 		trades = portfolio.trades
@@ -55,6 +56,9 @@ class RunResults:
 			budgets = budgets or {},
 			risk_events = list(risk_events or []),
 			trading_periods = trading_periods
+			history = list(portfolio.history),
+			orders = list(recorder.orders) if recorder else [],
+			fills = list(recorder.fills) if recorder else []
 		)
 
 	@staticmethod
@@ -302,5 +306,9 @@ class RunResults:
 	risk_events: list[tuple] = field(default_factory=list)
 
 	trading_periods: int = 252
+
+	history: list = field(default_factory=list)
+	orders: list = field(default_factory=list)
+	fills: list = field(default_factory=list)
 
 BacktestResults = RunResults
