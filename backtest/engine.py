@@ -8,7 +8,7 @@ from backtest.loop import TradingLoop
 from risk.allocation import Allocator
 from risk.manager import RiskLimits, RiskManager
 from risk.riskclass import Risk
-from models.results import BacktestResults
+from models.results import RunResults
 from models.assignment import Assignment
 from broker.sim import SimBroker
 from data.feed import HistoricalFeed
@@ -115,4 +115,4 @@ class BacktestEngine:
 		
 		logger.info("Backtest finished | %d bars | %d trade(s) | final cash=$%.2f", len(portfolio.history), len(portfolio.trades), portfolio.cash)
 
-		return BacktestResults.from_portfolio(portfolio, benchmark, strategy_benchmarks, budgets, loop.manager.events)
+		return RunResults.from_portfolio(portfolio, benchmark, strategy_benchmarks, budgets, loop.manager.events)
