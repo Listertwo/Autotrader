@@ -9,7 +9,7 @@ from models.trade_stats import TradeStats
 from backtest.portfolio import Portfolio
 
 @dataclass
-class BacktestResults:
+class RunResults:
 	@classmethod
 	def from_portfolio(
 		cls,
@@ -18,7 +18,7 @@ class BacktestResults:
 		strategy_benchmarks: dict[str, Benchmark] | None = None,
 		budgets: dict[str, float | None] | None = None,
 		risk_events: list | None = None
-	) -> BacktestResults:
+	) -> RunResults:
 		
 		trades = portfolio.trades
 		cash = portfolio.cash
@@ -114,7 +114,7 @@ class BacktestResults:
 
 	@staticmethod
 	def calculate_calmar(portfolio: Portfolio) -> float:
-		cagr = BacktestResults.calculate_cagr(portfolio)
+		cagr = RunResults.calculate_cagr(portfolio)
 
 		max_drawdown = abs(portfolio.max_drawdown())
 
@@ -298,3 +298,5 @@ class BacktestResults:
 	strategy_benchmarks: dict[str, Benchmark] = field(default_factory=dict)
 	budgets: dict[str, float | None] = field(default_factory=dict)
 	risk_events: list[tuple] = field(default_factory=list)
+
+	BacktestResults = RunResults
