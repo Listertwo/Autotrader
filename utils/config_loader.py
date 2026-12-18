@@ -85,7 +85,7 @@ def load_config(path: str | Path) -> AppConfig:
             strategies=strategies,
             mode=raw.get("mode", "backtest"),
             portfolio=_build(PortfolioConfig, raw.get("portfolio"), "portfolio", floats=("initial_cash", "commission", "slippage_bps")),
-            risk=_risk(taw.get("risk")),
+            risk=_risk(raw.get("risk")),
             data=_build(DataConfig, raw.get("data"), "data"),
             broker=_build(BrokerConfig, raw.get("broker"), "broker"),
         )
