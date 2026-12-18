@@ -31,12 +31,12 @@ ENGINE = dict(initial_cash=10_000, commission=0.0, slippage_bps=5)
 
 
 def setup():
-    """(assignments, engine, period, interval): from --config FILE if given, else the SETTINGS block."""
+    """(assignments, engine, period, interval, config): from --config FILE if given, else the SETTINGS block (config None)."""
     if "--config" in sys.argv:
         from utils.config_loader import load_config, assignments_from
         config = load_config(sys.argv[sys.argv.index("--config") + 1])
-        return assignments_from(config), BacktestEngine.from_config(config), config.data.period, config.data.interval
-    return ASSIGNMENTS, BacktestEngine(**ENGINE), PERIOD, INTERVAL
+        return assignments_from(config), BacktestEngine.from_config(config), config.data.period, config.data.interval, config
+    return ASSIGNMENTS, BacktestEngine(**ENGINE), PERIOD, INTERVAL, None
 
 
 def load_data(symbols: list[str], period: str, interval: str):
@@ -48,7 +48,7 @@ def load_data(symbols: list[str], period: str, interval: str):
 
 
 def main():
-    assignments, engine, period, interval = setup()
+    assignments, engine, period, interval, config = setup()
     symbols = [symbol for a in assignments for symbol in a.symbols]
     data = load_data(symbols, period, interval)
 
@@ -57,6 +57,12 @@ def main():
     print(results)
     if "--trades" in sys.argv:
         results.print_trades()
+
+    if "--no-save" not in sys.argv:
+        from storage.run_store import RunStore
+        store = RunStore()
+        run_id = store.save_run(results, source="config" if config else "script", config=config)
+        print(f"Saved as run {run_id} in {store.path}")
 
 
 if __name__ == "__main__":
