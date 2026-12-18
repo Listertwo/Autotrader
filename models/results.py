@@ -55,7 +55,7 @@ class RunResults:
 			strategy_benchmarks = strategy_benchmarks or {},
 			budgets = budgets or {},
 			risk_events = list(risk_events or []),
-			trading_periods = trading_periods
+			trading_periods = trading_periods,
 			history = list(portfolio.history),
 			orders = list(recorder.orders) if recorder else [],
 			fills = list(recorder.fills) if recorder else []
