@@ -303,4 +303,4 @@ class RunResults:
 
 	trading_periods: int = 252
 
-	BacktestResults = RunResults
+BacktestResults = RunResults
