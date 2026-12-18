@@ -144,4 +144,4 @@ class BacktestEngine:
 		
 		logger.info("Backtest finished | %d bars | %d trade(s) | final cash=$%.2f", len(portfolio.history), len(portfolio.trades), portfolio.cash)
 
-		return RunResults.from_portfolio(portfolio, benchmark, strategy_benchmarks, budgets, loop.manager.events, self.trading_periods)
+		return RunResults.from_portfolio(portfolio, benchmark, strategy_benchmarks, budgets, loop.manager.events, self.trading_periods, loop.recorder)
