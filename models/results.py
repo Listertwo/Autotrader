@@ -252,7 +252,7 @@ class BacktestResults:
 			return ""
 		counts: dict[str, int] = {}
 		for _, limit, _ in self.risk_events:
-			kind = limit.split(" ")[0] if limit.stratwith(("daily", "max", "order")) else limit
+			kind = limit.split(" ")[0] if limit.startwith(("daily", "max", "order")) else limit
 			counts[kind] = counts.get(kind, 0) + 1
 		lines = [f"{'=' * 60}", f"RISK EVENTS ({len(self.risk_events)}): " + ", ".join(f"{k} {n}" for k, n in counts.items())]
 		for date, limit, what in self.risk_events[-show:]:
