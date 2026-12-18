@@ -17,7 +17,8 @@ class RunResults:
 		benchmark: Benchmark | None = None,
 		strategy_benchmarks: dict[str, Benchmark] | None = None,
 		budgets: dict[str, float | None] | None = None,
-		risk_events: list | None = None
+		risk_events: list | None = None,
+		trading_periods: int = 252
 	) -> RunResults:
 		
 		trades = portfolio.trades
@@ -30,7 +31,7 @@ class RunResults:
 
 		pnl_curves = {label: cls.calculate_pnl_curve(portfolio, label) for label in grouped}
 		
-		sharpe_ratio, sharpe_rating = cls.calculate_sharpe(returns)
+		sharpe_ratio, sharpe_rating = cls.calculate_sharpe(returns, trading_periods)
 		
 		return cls(
 			initial_cash = portfolio.initial_cash,
@@ -40,10 +41,10 @@ class RunResults:
 			pnl_curves = pnl_curves,
 			pnl_drawdowns = {label: cls.calculate_pnl_drawdown(c) for label, c in pnl_curves.items()},
 			cagr = cls.calculate_cagr(portfolio),
-			volatility = cls.calculate_volatility(returns),
+			volatility = cls.calculate_volatility(returns, trading_periods),
 			sharpe_ratio = sharpe_ratio,
 			sharpe_rating = sharpe_rating,
-			sortino_ratio = cls.calculate_sortino(returns),
+			sortino_ratio = cls.calculate_sortino(returns, trading_periods),
 			drawdown = portfolio.drawdowns(),
 			max_drawdown = portfolio.max_drawdown(),
 			calmar_ratio = cls.calculate_calmar(portfolio),
@@ -52,7 +53,8 @@ class RunResults:
 			benchmark = benchmark,
 			strategy_benchmarks = strategy_benchmarks or {},
 			budgets = budgets or {},
-			risk_events = list(risk_events or [])
+			risk_events = list(risk_events or []),
+			trading_periods = trading_periods
 		)
 
 	@staticmethod
@@ -70,22 +72,22 @@ class RunResults:
 		return (portfolio.final_equity() / portfolio.initial_cash) ** (1/years) - 1
 
 	@staticmethod
-	def calculate_volatility(returns: pd.Series) -> float:
+	def calculate_volatility(returns: pd.Series, trading_periods: int = 252) -> float:
 		if len(returns) < 2:
 			return 0.0
 
 		std = returns.std()
 
-		return 0.0 if pd.isna(std) else std * (252 ** 0.5)
+		return 0.0 if pd.isna(std) else std * (trading_periods ** 0.5)
 
 	@staticmethod
-	def calculate_sharpe(returns: pd.Series) -> tuple[float, str]:
-		sqrt252 = 252 ** 0.5
+	def calculate_sharpe(returns: pd.Series, trading_periods: int = 252) -> tuple[float, str]:
+		trading_sqrt = trading_periods ** 0.5
 		
 		if len(returns) < 2 or pd.isna(returns.std()) or returns.std() == 0:
 			return 0.0, "N/A"
 
-		ratio = sqrt252 * returns.mean() / (returns.std())
+		ratio = trading_sqrt * returns.mean() / (returns.std())
 
 		if ratio < 1:
 			rating = "Mediocre"
@@ -99,8 +101,8 @@ class RunResults:
 		return ratio, rating
 
 	@staticmethod
-	def calculate_sortino(returns: pd.Series) -> float:
-		sqrt252 = 252 ** 0.5
+	def calculate_sortino(returns: pd.Series, trading_periods: int = 252) -> float:
+		trading_sqrt = trading_periods ** 0.5
 
 		if len(returns) < 2:
 			return 0.0
@@ -110,7 +112,7 @@ class RunResults:
 		if downside_deviation == 0:
 			return 0.0
 
-		return sqrt252 * (returns.mean() / downside_deviation)
+		return trading_sqrt * (returns.mean() / downside_deviation)
 
 	@staticmethod
 	def calculate_calmar(portfolio: Portfolio) -> float:
@@ -298,5 +300,7 @@ class RunResults:
 	strategy_benchmarks: dict[str, Benchmark] = field(default_factory=dict)
 	budgets: dict[str, float | None] = field(default_factory=dict)
 	risk_events: list[tuple] = field(default_factory=list)
+
+	trading_periods: int = 252
 
 	BacktestResults = RunResults
