@@ -29,7 +29,7 @@ class BacktestEngine:
 			risk_limits: RiskLimits | None = None,
 			annualize: bool = True,
 			trading_periods: int = 252,
-			lookback: int | None = Non
+			lookback: int | None = None
 		):
 		
 		self.initial_cash = initial_cash
