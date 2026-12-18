@@ -6,6 +6,7 @@ from backtest.benchmark import buy_and_hold
 from backtest.portfolio import Portfolio
 from backtest.loop import TradingLoop
 from risk.allocation import Allocator
+from risk.manager import RiskLimits, RiskManager
 from risk.riskclass import Risk
 from models.results import BacktestResults
 from models.assignment import Assignment
@@ -15,10 +16,26 @@ from utils.logger import logger
 
 
 class BacktestEngine:
-	def __init__(self, initial_cash: float = 10000, commission: float = 0.0, slippage_bps: float = 0.0, target_risk: float = 0.02, min_allocation: float = 0.0, max_allocation: float = 0.25, max_volatility: float = 0.50, target_volatility: float = 0.25, annualize: bool = True, trading_periods: int = 252, lookback: int | None = None):
+	def __init__(
+			self,
+			initial_cash: float = 10000,
+			commission: float = 0.0,
+			slippage_bps: float = 0.0,
+			target_risk: float = 0.02,
+			min_allocation: float = 0.0,
+			max_allocation: float = 0.25,
+			max_volatility: float = 0.50,
+			target_volatility: float = 0.25,
+			risk_limits: RiskLimits | None = None,
+			annualize: bool = True,
+			trading_periods: int = 252,
+			lookback: int | None = Non
+		):
+		
 		self.initial_cash = initial_cash
 		self.commission = commission
 		self.slippage_bps = slippage_bps
+		self.risk_limits = risk_limits
 
 		self.allocator = Allocator(target_risk=target_risk, min_allocation=min_allocation, max_allocation=max_allocation, max_volatility=max_volatility, target_volatility=target_volatility)
 		self.risk = Risk(annualize=annualize, trading_periods=trading_periods, lookback=lookback)
@@ -26,7 +43,7 @@ class BacktestEngine:
 	@classmethod
 	def from_config(cls, config) -> "BacktestEngine":
 		p, r = config.portfolio, config.risk
-		return cls(initial_cash=p.initial_cash, commission=p.commission, slippage_bps=p.slippage_bps, target_risk=r.target_risk, min_allocation=r.min_allocation, max_allocation=r.max_allocation, max_volatility=r.max_volatility, target_volatility=r.target_volatility, lookback=r.lookback)
+		return cls(initial_cash=p.initial_cash, commission=p.commission, slippage_bps=p.slippage_bps, target_risk=r.target_risk, min_allocation=r.min_allocation, max_allocation=r.max_allocation, max_volatility=r.max_volatility, target_volatility=r.target_volatility, risk_limits=r.limits, lookback=r.lookback)
 
 	@staticmethod
 	def _budgets(assignments) -> dict[str, float | None]:
@@ -80,8 +97,10 @@ class BacktestEngine:
 		feed = HistoricalFeed({symbol: data[symbol] for symbol in by_symbol})
 		broker = SimBroker(self.slippage_bps)
 		portfolio = Portfolio(self.initial_cash, self.commission)
-		loop = TradingLoop(feed, broker, portfolio, self.risk, self.allocator)
-		portfolio = loop.run(by_symbol, rank, {symbol: df["Signal"] for symbol, df in signals.items()})
+		budgets = self._budgets(assignments)
+		manager = RiskManager(self.risk_limits) if self.risk_limits is not None else None
+		loop = TradingLoop(feed, broker, portfolio, self.risk, self.allocator, manager)
+		portfolio = loop.run(by_symbol, rank, {symbol: df["Signal"] for symbol, df in signals.items()}, budgets if self.risk_limits is not None else None)
 
 		benchmark = buy_and_hold(data, list(by_symbol), self.initial_cash, self.commission, self.slippage_bps)
 
@@ -89,7 +108,6 @@ class BacktestEngine:
 		for a in assignments:
 			symbols_by_label.setdefault(a.label, []).extend(a.symbols)
 
-		budgets = self._budgets(assignments)
 		strategy_benchmarks = {
 			label: buy_and_hold(data, symbols, self.initial_cash * (budgets[label] or 1.0), self.commission, self.slippage_bps)
 			for label, symbols in symbols_by_label.items()
@@ -97,4 +115,4 @@ class BacktestEngine:
 		
 		logger.info("Backtest finished | %d bars | %d trade(s) | final cash=$%.2f", len(portfolio.history), len(portfolio.trades), portfolio.cash)
 
-		return BacktestResults.from_portfolio(portfolio, benchmark, strategy_benchmarks, budgets)
+		return BacktestResults.from_portfolio(portfolio, benchmark, strategy_benchmarks, budgets, loop.manager.events)
