@@ -13,6 +13,7 @@ from models.assignment import Assignment
 from broker.sim import SimBroker
 from data.feed import HistoricalFeed
 from utils.logger import logger
+from utils.intervals import periods_per_year
 
 
 class BacktestEngine:
