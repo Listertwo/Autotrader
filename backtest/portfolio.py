@@ -66,7 +66,7 @@ class Portfolio:
     def equity(self) -> float:
         return self.history[-1].equity if self.history else self.cash
 
-    def strategy_exposure(self, strategy: str, price: dict[str, float]) -> float:
+    def strategy_exposure(self, strategy: str, prices: dict[str, float]) -> float:
         return sum(p.get("shares", 0) * prices.get(symbol, p.get("entry_price") or 0) for symbol, p in self.positions.items() if p.get("strategy") == strategy and p.get("shares", 0) > 0)
     
     def sell(self, symbol, date, price) -> None:
