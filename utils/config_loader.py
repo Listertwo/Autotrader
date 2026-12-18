@@ -8,6 +8,7 @@ import yaml
 from models.app_config import AppConfig, BrokerConfig, DataConfig, PortfolioConfig, RiskConfig, StrategyConfig
 from models.assignment import Assignment
 from strategies.registry import build_strategy
+from risk.manager import RiskLimits
 
 SECTIONS = {"mode", "portfolio", "risk", "data", "strategies", "broker"}
 
@@ -52,6 +53,16 @@ def _strategy(raw, i: int) -> StrategyConfig:
     values["params"] = dict(values.get("params") or {})
     return _build(StrategyConfig, values, where, floats=("max_capital",))
 
+def _risk(raw) -> RiskConfig:
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ConfigError("risk must be a set of key: value pairs")
+    values = dict(raw)
+    if "limits" in values:
+        values["limits"] = _build(RiskLimits, values["limits"], "risk.limits", floats=("max_order_pct", "max_price_move", "daily_loss", "max_drawdown"))
+    return _build(RiskConfig, values, "risk", floats=("target_risk", "min_allocation", "max_allocation", "max_volatility", "target_volatility"))
+
 def load_config(path: str | Path) -> AppConfig:
     path = Path(path)
     if not path.exists():
@@ -74,7 +85,7 @@ def load_config(path: str | Path) -> AppConfig:
             strategies=strategies,
             mode=raw.get("mode", "backtest"),
             portfolio=_build(PortfolioConfig, raw.get("portfolio"), "portfolio", floats=("initial_cash", "commission", "slippage_bps")),
-            risk=_build(RiskConfig, raw.get("risk"), "risk", floats=("target_risk", "min_allocation", "max_allocation", "max_volatility", "target_volatility")),
+            risk=_risk(taw.get("risk")),
             data=_build(DataConfig, raw.get("data"), "data"),
             broker=_build(BrokerConfig, raw.get("broker"), "broker"),
         )
