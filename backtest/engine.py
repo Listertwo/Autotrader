@@ -72,6 +72,18 @@ class BacktestEngine:
 			else:
 				budgets[a.label] += a.max_capital
 		return budgets
+
+	@staticmethod
+	def _first_tradeable(by_symbol, data) -> dict:
+	    """
+	    The first date each symbol could hold a position: a signal needs `warmup` bars, and fills on the next bar.
+	    So with warmup = 31 the earliest fill is bar 31 (counting from 0). Short data falls back to its last bar.
+	    """
+	    ready = {}
+	    for symbol, a in by_symbol.items():
+	        index = data[symbol].index
+	        ready[symbol] = index[min(a.strategy.warmup, len(index) - 1)]
+	    return ready
 	
 	def _index_assignments(self, assignments, data):
 		by_symbol = {}
@@ -117,7 +129,8 @@ class BacktestEngine:
 		loop = TradingLoop(feed, broker, portfolio, self.risk, self.allocator, manager)
 		portfolio = loop.run(by_symbol, rank, {symbol: df["Signal"] for symbol, df in signals.items()}, budgets if self.risk_limits is not None else None)
 
-		benchmark = buy_and_hold(data, list(by_symbol), self.initial_cash, self.commission, self.slippage_bps)
+		ready = self._first_tradeable(by_symbol, data)
+		benchmark = buy_and_hold(data, list(by_symbol), self.initial_cash, self.commission, self.slippage_bps, start=min(ready.values()))
 
 		symbols_by_label = {}
 		for a in assignments:
