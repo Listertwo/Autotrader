@@ -137,7 +137,7 @@ class BacktestEngine:
 			symbols_by_label.setdefault(a.label, []).extend(a.symbols)
 
 		strategy_benchmarks = {
-			label: buy_and_hold(data, symbols, self.initial_cash * (budgets[label] or 1.0), self.commission, self.slippage_bps)
+			label: buy_and_hold(data, symbols, self.initial_cash * (budgets[label] or 1.0), self.commission, self.slippage_bps, min(ready[s] for s in symbols))
 			for label, symbols in symbols_by_label.items()
 		}
 		
