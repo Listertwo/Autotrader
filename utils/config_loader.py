@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import fields
+import os
+import tempfile
+from dataclasses import asdict, fields
 from pathlib import Path
 
-import yaml
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from models.app_config import AppConfig, BrokerConfig, DataConfig, PortfolioConfig, RiskConfig, StrategyConfig
 from models.assignment import Assignment
@@ -68,7 +71,7 @@ def load_config(path: str | Path) -> AppConfig:
     if not path.exists():
         raise ConfigError(f"config file not found in {path}")
     with path.open(encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
+        raw = YAML(typ="safe").load(f) or {}
     if not isinstance(raw, dict):
         raise ConfigError(f"{path} must start with sections like 'mode:' and 'strategies:'")
 
@@ -117,3 +120,122 @@ def assignments_from(config: AppConfig) -> list[Assignment]:
         for s in config.strategies
         if s.enabled
     ]
+    
+def config_to_dict(config: AppConfig) -> dict:
+    """The config in autotrade.yaml's shape: same sections, same order, 'class' instead of class_name."""
+    raw = asdict(config)
+    strategies = []
+    for s in raw.pop("strategies"):
+        strategies.append({"class": s["class_name"], "enabled": s["enabled"], "params": s["params"],
+                           "symbols": s["symbols"], "max_capital": s["max_capital"], "interval": s["interval"]})
+    return {"mode": raw["mode"], "portfolio": raw["portfolio"], "risk": raw["risk"],
+            "data": raw["data"], "strategies": strategies, "broker": raw["broker"]}
+
+
+def _defaults() -> dict:
+    """The value every optional key has when it's left out of the file."""
+    return {
+        "mode": "backtest",
+        "portfolio": asdict(PortfolioConfig()),
+        "risk": {**asdict(RiskConfig()), "limits": asdict(RiskLimits())},
+        "data": asdict(DataConfig()),
+        "strategies": None,                                # always written
+        "broker": asdict(BrokerConfig()),
+        "strategy": {"params": {}, "enabled": True, "max_capital": None, "interval": None},   # one entry
+    }
+
+
+def _tidy(value):
+    """100000.0 -> 100000, so saved numbers look like the ones you typed."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _flow(items, cls):
+    """A short list or dict written on one line, like symbols: [AAPL, MSFT]."""
+    node = cls(items)
+    node.fa.set_flow_style()
+    return node
+
+
+def _merge(target: CommentedMap, new: dict, defaults: dict) -> None:
+    """
+    Write `new` into the file's own mapping, keeping its comments and layout.
+    Keys already in the file are always updated; a missing key is added only when its value
+    differs from the default; keys that are no longer in `new` are removed.
+    """
+    for key in [k for k in target if k not in new]:
+        del target[key]
+    for key, value in new.items():
+        default = defaults.get(key)
+        if key not in target and value == default:
+            continue
+        if key == "strategies":
+            if not isinstance(target.get(key), CommentedSeq):
+                target[key] = CommentedSeq()
+            _merge_strategies(target[key], value, defaults["strategy"])
+        elif isinstance(value, dict) and isinstance(target.get(key), CommentedMap):
+            _merge(target[key], value, default or {})
+        elif key == "params":
+            target[key] = _flow({k: _tidy(v) for k, v in value.items()}, CommentedMap)
+        elif isinstance(value, dict):
+            target[key] = _fresh(value, default or {})
+        elif isinstance(value, list) and isinstance(target.get(key), CommentedSeq):
+            if list(target[key]) != value:
+                target[key][:] = value                     # in place: keeps the one-line [A, B] style
+        elif isinstance(value, list):
+            target[key] = _flow(value, CommentedSeq)
+        elif key not in target or target[key] != value:
+            target[key] = _tidy(value)                     # only when changed: keeps 0.30 written as 0.30
+
+
+def _fresh(value: dict, defaults: dict) -> CommentedMap:
+    node = CommentedMap()
+    _merge(node, value, defaults)
+    return node
+
+
+def _merge_strategies(target: CommentedSeq, entries: list[dict], defaults: dict) -> None:
+    """Entries are matched by position: edited in place, new ones appended, removed ones dropped."""
+    del target[len(entries):]
+    for i, entry in enumerate(entries):
+        if i < len(target) and isinstance(target[i], CommentedMap):
+            _merge(target[i], entry, defaults)
+        elif i < len(target):
+            target[i] = _fresh(entry, defaults)
+        else:
+            target.append(_fresh(entry, defaults))
+
+
+def _write_null(representer, _):
+    return representer.represent_scalar("tag:yaml.org,2002:null", "null")
+
+
+def save_config(config: AppConfig, path: str | Path) -> None:
+    """
+    Write config to path, keeping the comments, key order and layout already in the file.
+    The write is atomic: the new text goes to a temporary file that then replaces the old one,
+    so a crash part-way never leaves a half-written autotrade.yaml.
+    """
+    path = Path(path)
+    yaml = YAML()                                          # round-trip mode: keeps comments
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    yaml.width = 120
+    yaml.representer.add_representer(type(None), _write_null)   # null, not an empty value
+
+    doc = CommentedMap()
+    if path.exists():
+        with path.open(encoding="utf-8") as f:
+            doc = yaml.load(f) or CommentedMap()
+
+    _merge(doc, config_to_dict(config), _defaults())
+
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            yaml.dump(doc, f)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
