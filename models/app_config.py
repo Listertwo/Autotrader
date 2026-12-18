@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from risk.manager import RiskLimits
+
 MODES = ("backtest", "paper", "live")
 
 @dataclass(frozen=True)
@@ -23,6 +25,7 @@ class RiskConfig:
     max_allocation: float = 0.25
     max_volatility: float = 0.5
     target_volatility: float = 0.25
+    limits: RiskLimits = field(default_factory=RiskLimits)
     lookback: int | None = None
 
 @dataclass(frozen=True)
