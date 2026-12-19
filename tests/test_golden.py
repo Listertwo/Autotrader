@@ -15,6 +15,7 @@ from backtest.engine import BacktestEngine
 from models.assignment import Assignment
 from strategies.crossover import SmaCrossoverStrategy, EmaCrossoverStrategy
 from strategies.momentum import RsiStrategy, MacdStrategy, StochasticStrategy
+from risk.manager import RiskLimits
 
 BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "golden", "baseline.json")
 TOL = 1e-6
@@ -48,6 +49,16 @@ SCENARIOS = {
         ],
         options=dict(initial_cash=10_000, commission=1.0, slippage_bps=5, max_volatility=5.0,
                      max_allocation=0.5, target_volatility=0.20),
+    ),
+    # RiskManager on (M2 step 5), with limits tightened so each kind fires on this data:
+    # order caps, strategy budget room, a daily-loss halt and a drawdown halt
+    "risk_limits": dict(
+        assignments=lambda: [
+            Assignment(EmaCrossoverStrategy(fast=5, slow=20), ["CCC", "AAA", "EEE"]),
+            Assignment(StochasticStrategy(), ["BBB", "DDD"], max_capital=0.3),
+        ],
+        options=dict(initial_cash=10_000, commission=1.0, slippage_bps=5, max_volatility=5.0, max_allocation=1.0, target_risk=5.0,
+                     risk_limits=RiskLimits(max_positions=3, max_order_pct=0.30, max_price_move=0.02, daily_loss=0.02, max_drawdown=0.10)),
     ),
     # Identical strategies merged under one label, default engine settings
     "merged_duplicates": dict(
@@ -89,6 +100,7 @@ def run_scenario(name, data):
         "benchmark_return": results.benchmark.total_return,
         "budget_returns": {label: results.budget_return(label) for label in results.by_strategy},
         "strategy_benchmarks": {label: b.total_return for label, b in results.strategy_benchmarks.items()},
+        "risk_events": [[d.strftime("%Y-%m-%d") if d is not None else None, limit, what] for d, limit, what in results.risk_events],
     }
 
 
@@ -124,6 +136,8 @@ def compare(name):
     for label in want["by_strategy"]:
         assert close(got["by_strategy"][label], want["by_strategy"][label]), label
     assert close(got["benchmark_return"], want["benchmark_return"])
+    if "risk_events" in want:                                             # recorded from M2 step 5 on
+        assert got["risk_events"] == want["risk_events"], f"{name}: risk events differ from the baseline"
     for key in ("budget_returns", "strategy_benchmarks"):                 # recorded from M2 step 4 on
         if key in want:
             assert got[key].keys() == want[key].keys(), f"{name}: {key} labels differ"
@@ -146,6 +160,25 @@ def test_golden_merged_duplicates():
 
 def test_golden_budgets():
     compare("budgets")
+
+
+def test_golden_risk_limits():
+    compare("risk_limits")
+
+
+def test_scenarios_without_limits_have_no_risk_events():
+    """With no RiskLimits the manager must stay out of the way: that is what keeps the older scenarios unchanged."""
+    baseline, _ = load_baseline()
+    for name, s in baseline["scenarios"].items():
+        if name != "risk_limits":
+            assert s["risk_events"] == [], name
+
+
+def test_risk_scenario_trips_each_kind_of_limit():
+    baseline, _ = load_baseline()
+    limits = " ".join(limit for _, limit, _ in baseline["scenarios"]["risk_limits"]["risk_events"])
+    for kind in ("order capped", "strategy budget", "daily loss", "max drawdown"):
+        assert kind in limits, f"the risk_limits scenario never trips {kind!r}"
 
 
 def test_budget_scenario_uses_budgets():
