@@ -27,13 +27,15 @@ class Portfolio:
         self.trades: list[Trade] = []
         self.history: list[PortfolioSnapshot] = []
 
-    def buy(self, symbol, date, price, allocation, strategy: str = "") -> None:
+    def buy(self, symbol, date, price, allocation, strategy: str = "", value: float | None = None) -> None:
         if symbol not in self.positions:
             self.positions[symbol] = {"entry_date": None, "entry_price": None, "shares": 0}
         if price <= 0:
             raise ValueError("price must be positive.")
-        if allocation <= 0:
-            logger.debug("No shares bought for %s on %s: allocation was %.4f", symbol, date, allocation)
+
+        v = (value if value is not None else allocation)
+        if v <= 0:
+            logger.debug("No shares bought for %s on %s: value or allocation was %.4f", symbol, date, v)
             return
         if self.positions[symbol].get("shares", 0) > 0:
             logger.debug("Ignoring BUY signal for %s on %s: position already open", symbol, date)
@@ -50,7 +52,7 @@ class Portfolio:
             logger.warning("Not enough cash to cover commission for %s on %s: cash=$%.2f, commission=$%.2f", symbol, date, self.cash, self.commission)
             return
 
-        target_value = current_equity * allocation
+        target_value = value if value is not None else (current_equity * allocation)
         actual_value = min(target_value, cash_after_fee)
 
         shares = actual_value / price
@@ -61,6 +63,12 @@ class Portfolio:
         if shares > 0:
             logger.info("BUY  %s | %s | price=$%.2f | shares=%.4f | value=$%.2f | allocation=%.2f%% | cash left=$%.2f", symbol, date, price, shares, actual_value, allocation * 100, self.cash)
 
+    def equity(self) -> float:
+        return self.history[-1].equity if self.history else self.cash
+
+    def strategy_exposure(self, strategy: str, prices: dict[str, float]) -> float:
+        return sum(p.get("shares", 0) * prices.get(symbol, p.get("entry_price") or 0) for symbol, p in self.positions.items() if p.get("strategy") == strategy and p.get("shares", 0) > 0)
+    
     def sell(self, symbol, date, price) -> None:
         if price <= 0:
             raise ValueError("price must be positive.")

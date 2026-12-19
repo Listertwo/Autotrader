@@ -9,9 +9,19 @@ from models.trade_stats import TradeStats
 from backtest.portfolio import Portfolio
 
 @dataclass
-class BacktestResults:
+class RunResults:
 	@classmethod
-	def from_portfolio(cls, portfolio: Portfolio, benchmark: Benchmark | None = None, strategy_benchmarks: dict[str, Benchmark] | None = None, budgets: dict[str, float | None] | None = None) -> BacktestResults:
+	def from_portfolio(
+		cls,
+		portfolio: Portfolio,
+		benchmark: Benchmark | None = None,
+		strategy_benchmarks: dict[str, Benchmark] | None = None,
+		budgets: dict[str, float | None] | None = None,
+		risk_events: list | None = None,
+		trading_periods: int = 252,
+		recorder = None
+	) -> RunResults:
+		
 		trades = portfolio.trades
 		cash = portfolio.cash
 		returns = pd.Series(portfolio.returns())
@@ -22,7 +32,7 @@ class BacktestResults:
 
 		pnl_curves = {label: cls.calculate_pnl_curve(portfolio, label) for label in grouped}
 		
-		sharpe_ratio, sharpe_rating = cls.calculate_sharpe(returns)
+		sharpe_ratio, sharpe_rating = cls.calculate_sharpe(returns, trading_periods)
 		
 		return cls(
 			initial_cash = portfolio.initial_cash,
@@ -32,10 +42,10 @@ class BacktestResults:
 			pnl_curves = pnl_curves,
 			pnl_drawdowns = {label: cls.calculate_pnl_drawdown(c) for label, c in pnl_curves.items()},
 			cagr = cls.calculate_cagr(portfolio),
-			volatility = cls.calculate_volatility(returns),
+			volatility = cls.calculate_volatility(returns, trading_periods),
 			sharpe_ratio = sharpe_ratio,
 			sharpe_rating = sharpe_rating,
-			sortino_ratio = cls.calculate_sortino(returns),
+			sortino_ratio = cls.calculate_sortino(returns, trading_periods),
 			drawdown = portfolio.drawdowns(),
 			max_drawdown = portfolio.max_drawdown(),
 			calmar_ratio = cls.calculate_calmar(portfolio),
@@ -43,7 +53,12 @@ class BacktestResults:
 			recovery = cls.calculate_recovery(portfolio),
 			benchmark = benchmark,
 			strategy_benchmarks = strategy_benchmarks or {},
-			budgets = budgets or {}
+			budgets = budgets or {},
+			risk_events = list(risk_events or []),
+			trading_periods = trading_periods,
+			history = list(portfolio.history),
+			orders = list(recorder.orders) if recorder else [],
+			fills = list(recorder.fills) if recorder else []
 		)
 
 	@staticmethod
@@ -61,22 +76,22 @@ class BacktestResults:
 		return (portfolio.final_equity() / portfolio.initial_cash) ** (1/years) - 1
 
 	@staticmethod
-	def calculate_volatility(returns: pd.Series) -> float:
+	def calculate_volatility(returns: pd.Series, trading_periods: int = 252) -> float:
 		if len(returns) < 2:
 			return 0.0
 
 		std = returns.std()
 
-		return 0.0 if pd.isna(std) else std * (252 ** 0.5)
+		return 0.0 if pd.isna(std) else std * (trading_periods ** 0.5)
 
 	@staticmethod
-	def calculate_sharpe(returns: pd.Series) -> tuple[float, str]:
-		sqrt252 = 252 ** 0.5
+	def calculate_sharpe(returns: pd.Series, trading_periods: int = 252) -> tuple[float, str]:
+		trading_sqrt = trading_periods ** 0.5
 		
 		if len(returns) < 2 or pd.isna(returns.std()) or returns.std() == 0:
 			return 0.0, "N/A"
 
-		ratio = sqrt252 * returns.mean() / (returns.std())
+		ratio = trading_sqrt * returns.mean() / (returns.std())
 
 		if ratio < 1:
 			rating = "Mediocre"
@@ -90,8 +105,8 @@ class BacktestResults:
 		return ratio, rating
 
 	@staticmethod
-	def calculate_sortino(returns: pd.Series) -> float:
-		sqrt252 = 252 ** 0.5
+	def calculate_sortino(returns: pd.Series, trading_periods: int = 252) -> float:
+		trading_sqrt = trading_periods ** 0.5
 
 		if len(returns) < 2:
 			return 0.0
@@ -101,11 +116,11 @@ class BacktestResults:
 		if downside_deviation == 0:
 			return 0.0
 
-		return sqrt252 * (returns.mean() / downside_deviation)
+		return trading_sqrt * (returns.mean() / downside_deviation)
 
 	@staticmethod
 	def calculate_calmar(portfolio: Portfolio) -> float:
-		cagr = BacktestResults.calculate_cagr(portfolio)
+		cagr = RunResults.calculate_cagr(portfolio)
 
 		max_drawdown = abs(portfolio.max_drawdown())
 
@@ -210,6 +225,7 @@ class BacktestResults:
 			f"{'=' * 60}\n"
 			f"BY STRATEGY\n"
 			f"{self.strategy_table()}\n"
+			f"{self.risk_summary()}\n"
 			f"{'=' * 60}"
 		)
 
@@ -236,6 +252,19 @@ class BacktestResults:
 		if not budget or label not in self.by_strategy:
 			return None
 		return self.by_strategy[label].total_return / (budget * self.initial_cash)
+
+	def risk_summary(self, show: int = 10) -> str:
+		if not self.risk_events:
+			return ""
+		counts: dict[str, int] = {}
+		for _, limit, _ in self.risk_events:
+			kind = limit.split(" ")[0] if limit.startswith(("daily", "max", "order")) else limit
+			counts[kind] = counts.get(kind, 0) + 1
+		lines = [f"{'=' * 60}", f"RISK EVENTS ({len(self.risk_events)}): " + ", ".join(f"{k} {n}" for k, n in counts.items())]
+		for date, limit, what in self.risk_events[-show:]:
+			day = date.date() if date is not None else "-"
+			lines.append(f"  {day}  {limit}: {what}")
+		return "\n".join(lines) + "\n"
 	
 	def print_trades(self):
 		print("\nTrades")
@@ -274,3 +303,12 @@ class BacktestResults:
 	benchmark: Benchmark | None = None
 	strategy_benchmarks: dict[str, Benchmark] = field(default_factory=dict)
 	budgets: dict[str, float | None] = field(default_factory=dict)
+	risk_events: list[tuple] = field(default_factory=list)
+
+	trading_periods: int = 252
+
+	history: list = field(default_factory=list)
+	orders: list = field(default_factory=list)
+	fills: list = field(default_factory=list)
+
+BacktestResults = RunResults

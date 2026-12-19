@@ -10,14 +10,15 @@ class Benchmark:
 	cagr: float
 	max_drawdown: float
 
-def buy_and_hold(data, symbols, initial_cash, commission=0.0, slippage_bps=0.0) -> Benchmark:
+def buy_and_hold(data, symbols, initial_cash, commission=0.0, slippage_bps=0.0, start = None) -> Benchmark:
 	if not symbols:
 		raise ValueError("buy_and_hold needs at least one symbol")
 	for symbol in symbols:
 		if data[symbol].empty:
 			raise ValueError(f"no data for {symbol}")
 
-	start = max(data[symbol].index[0] for symbol in symbols)
+	common = max(data[symbol].index[0] for symbol in symbols)
+	start = common if start is None else max(common, start)
 	cash_each = initial_cash / len(symbols)
 	shares, entry_price = {}, {}
 
