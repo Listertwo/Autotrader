@@ -8,7 +8,9 @@ from nicegui import ui
 from ui.api import EngineClient
 from ui.backtest import backtest_page
 from ui.layout import SCREENS, frame
+from ui.logs import logs_page
 from ui.risk import risk_page
+from ui.settings import settings_page
 from ui.strategies import strategies_page
 
 COMING = {  # screen -> the M3 step that builds it
@@ -32,6 +34,8 @@ BUILT = {  # screen -> its page function, as each M3 step builds it
     "/backtest": backtest_page,
     "/strategies": strategies_page,
     "/risk": risk_page,
+    "/settings": settings_page,
+    "/logs": logs_page,
 }
 
 def register_pages(engine: EngineClient) -> None:

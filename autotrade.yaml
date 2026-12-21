@@ -4,21 +4,25 @@ portfolio:
   commission: 0.0
   slippage_bps: 5
 risk:
+  max_allocation: 0.2
   target_volatility: 0.25
   limits:
     max_positions: 10
     max_order_pct: 0.30
     max_price_move: 0.05
-    daily_loss: 0.03
+    daily_loss: null
     max_drawdown: 0.15
 data:
   source: yfinance
   interval: 1d
-  period: 5y
+  period: 2y
 strategies:
+  - class: RsiStrategy
+    params: {period: 14, oversold: 30, overbought: 70}
+    symbols: [GOOG]
   - class: SmaCrossoverStrategy
     enabled: true
-    params: {fast: 10, slow: 30}
+    params: {fast: 30, slow: 50}
     symbols: [AAPL, MSFT, NVDA]
     max_capital: 0.33
   - class: GoldenCrossStrategy
@@ -27,3 +31,5 @@ strategies:
     max_capital: 0.33
 broker:
   name: null
+service:
+  ui_port: 8080

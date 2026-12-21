@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from config import VALID_PERIODS
 from risk.manager import RiskLimits
+from utils.intervals import PERIODS_PER_YEAR
+
+PERIODS_IN_ORDER = ("1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "max")
 
 MODES = ("backtest", "paper", "live")
 
@@ -14,9 +18,9 @@ class PortfolioConfig:
 
     def __post_init__(self):
         if self.initial_cash <= 0:
-            raise ValueError("portfolio.initial_cash must be positive")
+            raise ValueError("initial_cash must be more than 0")
         if self.commission < 0 or self.slippage_bps < 0:
-            raise ValueError("portfolio.commission and portfolio.slippage_bps can't be negative")
+            raise ValueError("commission and slippage_bps can't be negative")
 
 @dataclass(frozen=True)
 class RiskConfig:
@@ -46,6 +50,14 @@ class DataConfig:
     source: str = "yfinance"
     interval: str = "1d"
     period: str = "5y"
+
+    def __post_init__(self):
+        if self.source != "yfinance":
+            raise ValueError(f"source must be yfinance (the only data source so far), got {self.source!r}")
+        if self.interval not in PERIODS_PER_YEAR:
+            raise ValueError(f"interval must be one of {', '.join(PERIODS_PER_YEAR)}, got {self.interval!r}")
+        if self.period not in VALID_PERIODS:
+            raise ValueError(f"period must be one of {', '.join(p for p in PERIODS_IN_ORDER if p in VALID_PERIODS)}, got {self.period!r}")
 
 @dataclass(frozen=True)
 class StrategyConfig:
@@ -77,13 +89,13 @@ class ServiceConfig:
 
     def __post_init__(self):
         if self.host not in LOCAL_HOSTS:
-            raise ValueError(f"service.host must be one of {LOCAL_HOSTS}: the service has no login, so it only listens on this computer")
+            raise ValueError(f"host must be one of {LOCAL_HOSTS}: the service has no login, so it only listens on this computer")
         for name in ("port", "ui_port"):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or not 1024 <= value <= 65535:
-                raise ValueError(f"service.{name} must be a whole number from 1024 to 65535, got {value!r}")
+                raise ValueError(f"{name} must be a whole number from 1024 to 65535, got {value!r}")
         if self.port == self.ui_port:
-            raise ValueError("service.port and service.ui_port must be different")
+            raise ValueError("port and ui_port must be different")
 
 @dataclass(frozen=True)
 class AppConfig:
