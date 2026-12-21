@@ -1,4 +1,4 @@
-"""BacktestResults: statistics on normal runs and on awkward edge cases."""
+"""RunResults: statistics on normal runs and on awkward edge cases."""
 import math
 import os
 import sys
@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root, so "tests.x" and "backtest.x" imports work
 from tests._helpers import *
 from backtest.portfolio import Portfolio
-from models.results import BacktestResults
+from models.results import RunResults
 
 DAYS = pd.date_range("2026-01-01", periods=60, freq="B")
 
@@ -49,7 +49,7 @@ def assert_no_nan(r):
 
 
 def test_empty_portfolio():
-    r = BacktestResults.from_portfolio(Portfolio(10000))
+    r = RunResults.from_portfolio(Portfolio(10000))
     assert_no_nan(r)
     assert r.stats.trade_count == 0 and r.sharpe_rating == "N/A" and r.stats.profit_rating == "N/A"
     str(r)
@@ -58,14 +58,14 @@ def test_empty_portfolio():
 def test_history_but_no_trades():
     p = Portfolio(10000)
     p.snapshot(DAYS[0], {"A": 100.0}); p.snapshot(DAYS[1], {"A": 101.0})
-    r = BacktestResults.from_portfolio(p)
+    r = RunResults.from_portfolio(p)
     assert_no_nan(r)
     assert r.exposure == 0.0 and r.max_drawdown == 0.0 and r.recovery == 0.0
     str(r)
 
 
 def test_single_winning_trade():
-    r = BacktestResults.from_portfolio(build([(5, 30, 100.0, 120.0)]))
+    r = RunResults.from_portfolio(build([(5, 30, 100.0, 120.0)]))
     assert_no_nan(r)
     assert r.stats.trade_count == 1 and r.stats.wins == 1 and r.stats.losses == 0 and r.stats.win_rate == 1.0
     assert r.stats.total_return > 0 and r.stats.largest_win == r.stats.total_return
@@ -74,7 +74,7 @@ def test_single_winning_trade():
 
 
 def test_single_losing_trade():
-    r = BacktestResults.from_portfolio(build([(5, 30, 100.0, 80.0)]))
+    r = RunResults.from_portfolio(build([(5, 30, 100.0, 80.0)]))
     assert_no_nan(r)
     assert r.stats.losses == 1 and r.stats.wins == 0 and r.stats.win_rate == 0.0
     assert r.stats.profit_factor == 0.0 and r.stats.profit_rating == "Losing"
@@ -83,7 +83,7 @@ def test_single_losing_trade():
 
 
 def test_mixed_trades_statistics():
-    r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 120.0), (25, 40, 100.0, 90.0), (42, 55, 50.0, 60.0)]))
+    r = RunResults.from_portfolio(build([(5, 20, 100.0, 120.0), (25, 40, 100.0, 90.0), (42, 55, 50.0, 60.0)]))
     assert_no_nan(r)
     assert r.stats.trade_count == 3 and r.stats.wins == 2 and r.stats.losses == 1
     assert abs(r.stats.win_rate - 2 / 3) < 1e-9
@@ -96,18 +96,18 @@ def test_mixed_trades_statistics():
 
 
 def test_break_even_trade_is_neither_win_nor_loss():
-    r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 100.0)]))
+    r = RunResults.from_portfolio(build([(5, 20, 100.0, 100.0)]))
     assert r.stats.wins == 0 and r.stats.losses == 0 and r.stats.winning_trades == []
 
 
 def test_exposure_is_between_zero_and_one_even_with_overlap():
     # three positions open at the same time for most of the run
-    r = BacktestResults.from_portfolio(build([(2, 55, 100.0, 105.0), (3, 55, 50.0, 55.0), (4, 55, 20.0, 22.0)]))
+    r = RunResults.from_portfolio(build([(2, 55, 100.0, 105.0), (3, 55, 50.0, 55.0), (4, 55, 20.0, 22.0)]))
     assert 0.0 < r.exposure <= 1.0, r.exposure
 
 
 def test_recovery_sign_and_units():
-    winner = BacktestResults.from_portfolio(build([(5, 20, 100.0, 120.0), (25, 30, 100.0, 90.0)]))
+    winner = RunResults.from_portfolio(build([(5, 20, 100.0, 120.0), (25, 30, 100.0, 90.0)]))
     assert winner.max_drawdown <= 0
     if winner.max_drawdown < 0:
         net_return = winner.final_cash / winner.initial_cash - 1
@@ -115,7 +115,7 @@ def test_recovery_sign_and_units():
 
 
 def test_printing_works():
-    r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 120.0)]))
+    r = RunResults.from_portfolio(build([(5, 20, 100.0, 120.0)]))
     text = str(r)
     assert "BACKTEST RESULTS" in text and "Recovery Factor" in text
     r.print_trades()
@@ -125,7 +125,7 @@ def test_printing_works():
 # ------------------------------------------------------------- per-strategy results
 def test_by_strategy_splits_trades_and_adds_up():
     script = [(5, 20, 100.0, 120.0), (25, 40, 100.0, 90.0), (42, 55, 50.0, 60.0)]
-    r = BacktestResults.from_portfolio(build(script, strategies=["SMA", "RSI", "SMA"]))
+    r = RunResults.from_portfolio(build(script, strategies=["SMA", "RSI", "SMA"]))
     assert set(r.by_strategy) == {"SMA", "RSI"}
     assert r.by_strategy["SMA"].trade_count == 2 and r.by_strategy["RSI"].trade_count == 1
     assert sum(s.trade_count for s in r.by_strategy.values()) == r.stats.trade_count
@@ -134,13 +134,13 @@ def test_by_strategy_splits_trades_and_adds_up():
 
 
 def test_by_strategy_is_empty_without_trades():
-    r = BacktestResults.from_portfolio(Portfolio(10000))
+    r = RunResults.from_portfolio(Portfolio(10000))
     assert r.by_strategy == {}
     assert "BY STRATEGY" in str(r)
 
 
 def test_strategy_table_lists_every_label():
-    r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 120.0), (25, 40, 100.0, 90.0)], strategies=["SMA", "RSI"]))
+    r = RunResults.from_portfolio(build([(5, 20, 100.0, 120.0), (25, 40, 100.0, 90.0)], strategies=["SMA", "RSI"]))
     table = r.strategy_table()
     assert "SMA" in table and "RSI" in table
 
@@ -148,15 +148,15 @@ def test_strategy_table_lists_every_label():
 
 # ------------------------------------------------------------- P&L curves and benchmark fields
 def test_pnl_drawdown_on_known_curves():
-    assert BacktestResults.calculate_pnl_drawdown(pd.Series([0.0, 100.0, 40.0, 120.0, 60.0])) == -60.0
-    assert BacktestResults.calculate_pnl_drawdown(pd.Series([0.0, -50.0, -20.0])) == -50.0
-    assert BacktestResults.calculate_pnl_drawdown(pd.Series([0.0, 10.0, 20.0])) == 0.0
-    assert BacktestResults.calculate_pnl_drawdown(pd.Series(dtype=float)) == 0.0
+    assert RunResults.calculate_pnl_drawdown(pd.Series([0.0, 100.0, 40.0, 120.0, 60.0])) == -60.0
+    assert RunResults.calculate_pnl_drawdown(pd.Series([0.0, -50.0, -20.0])) == -50.0
+    assert RunResults.calculate_pnl_drawdown(pd.Series([0.0, 10.0, 20.0])) == 0.0
+    assert RunResults.calculate_pnl_drawdown(pd.Series(dtype=float)) == 0.0
 
 
 def test_pnl_curve_by_hand():
     """One trade: buy 20 shares at 100 on day 5, sell at 120 on day 30."""
-    r = BacktestResults.from_portfolio(build([(5, 30, 100.0, 120.0)], strategies=["SMA"]))
+    r = RunResults.from_portfolio(build([(5, 30, 100.0, 120.0)], strategies=["SMA"]))
     curve = r.pnl_curves["SMA"]
     assert (curve.iloc[:5] == 0).all()                       # nothing held yet
     assert curve.iloc[5] == 0                                # bought and valued at the same price
@@ -165,7 +165,7 @@ def test_pnl_curve_by_hand():
 
 
 def test_results_without_a_benchmark_still_work():
-    r = BacktestResults.from_portfolio(build([(5, 20, 100.0, 120.0)]))
+    r = RunResults.from_portfolio(build([(5, 20, 100.0, 120.0)]))
     assert r.benchmark is None and r.strategy_benchmarks == {}
     str(r)
 

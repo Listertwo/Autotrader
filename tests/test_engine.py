@@ -21,6 +21,11 @@ class ScriptedStrategy(Strategy):
         super().__init__()
         self.script = script
 
+    @property
+    def warmup(self):
+        """Scripted signals need no history: the benchmark may start on the second bar."""
+        return 1
+
     def generate_signals(self, df):
         buy = pd.Series(False, index=df.index)
         sell = pd.Series(False, index=df.index)
@@ -30,15 +35,15 @@ class ScriptedStrategy(Strategy):
 
 
 def run_assignments(assignments, data, **options):
-    """Run the engine on a list of Assignments; return (results, Portfolio). BacktestResults hides the Portfolio."""
+    """Run the engine on a list of Assignments; return (results, Portfolio). RunResults hides the Portfolio."""
     import backtest.engine as engine_module
     captured = {}
-    original = engine_module.BacktestResults.from_portfolio
-    engine_module.BacktestResults.from_portfolio = staticmethod(lambda p, *args: captured.setdefault("p", p) and original(p, *args))
+    original = engine_module.RunResults.from_portfolio
+    engine_module.RunResults.from_portfolio = staticmethod(lambda p, *args: captured.setdefault("p", p) and original(p, *args))
     try:
         results = BacktestEngine(**options).run(assignments, data)
     finally:
-        engine_module.BacktestResults.from_portfolio = original
+        engine_module.RunResults.from_portfolio = original
     return results, captured["p"]
 
 
@@ -154,6 +159,8 @@ def test_sells_processed_before_buys_on_same_day():
     data = {"B": make_prices(seed=2), "A": make_prices(seed=1)}
 
     class Script(Strategy):
+        warmup = 1
+
         def generate_signals(self, df):
             buy = pd.Series(False, index=df.index); sell = pd.Series(False, index=df.index)
             is_a = df["Close"].equals(data["A"]["Close"])

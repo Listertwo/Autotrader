@@ -22143,9 +22143,9 @@
     "SmaCrossoverStrategy(10,30)@1d": null
    },
    "strategy_benchmarks": {
-    "SmaCrossoverStrategy(10,30)@1d": 0.3041108766693015,
-    "RsiStrategy(14,30,70)@1d": -0.03743787130576859,
-    "MacdStrategy(12,26,9)@1d": 0.5136651100777454
+    "SmaCrossoverStrategy(10,30)@1d": 0.33301107926864826,
+    "RsiStrategy(14,30,70)@1d": -0.06572969750972335,
+    "MacdStrategy(12,26,9)@1d": 0.5058820426081285
    },
    "risk_events": []
   },
@@ -25027,7 +25027,7 @@
     "EmaCrossoverStrategy(5,20)@1d": null
    },
    "strategy_benchmarks": {
-    "EmaCrossoverStrategy(5,20)@1d": 0.17585246506994023,
+    "EmaCrossoverStrategy(5,20)@1d": 0.13105434294990048,
     "StochasticStrategy(14,3)@1d": 0.35386254028449193
    },
    "risk_events": []
@@ -27712,9 +27712,9 @@
     "SmaCrossoverStrategy(10,30)@1d": -0.007297273193218757
    },
    "strategy_benchmarks": {
-    "SmaCrossoverStrategy(10,30)@1d": 0.30341950513199323,
+    "SmaCrossoverStrategy(10,30)@1d": 0.33231103593620137,
     "RsiStrategy(7,40,60)@1d": 0.1860506546331211,
-    "MacdStrategy(12,26,9)@1d": 0.972594106962825
+    "MacdStrategy(12,26,9)@1d": 0.7847672546259521
    },
    "risk_events": []
   },
@@ -30426,7 +30426,7 @@
     "EmaCrossoverStrategy(5,20)@1d": null
    },
    "strategy_benchmarks": {
-    "EmaCrossoverStrategy(5,20)@1d": 0.4411912865325487,
+    "EmaCrossoverStrategy(5,20)@1d": 0.36262608499863536,
     "StochasticStrategy(14,3)@1d": 0.3529694405026418
    },
    "risk_events": [
@@ -32941,12 +32941,12 @@
    "by_strategy": {
     "RsiStrategy(7,40,60)@1d": 541.6188792352365
    },
-   "benchmark_return": 0.30522407692302056,
+   "benchmark_return": 0.281665397074194,
    "budget_returns": {
     "RsiStrategy(7,40,60)@1d": null
    },
    "strategy_benchmarks": {
-    "RsiStrategy(7,40,60)@1d": 0.30522407692302056
+    "RsiStrategy(7,40,60)@1d": 0.281665397074194
    },
    "risk_events": []
   }
