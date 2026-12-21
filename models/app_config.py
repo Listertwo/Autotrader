@@ -53,6 +53,25 @@ class StrategyConfig:
 class BrokerConfig:
     name: str | None = None
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+@dataclass(frozen=True)
+class ServiceConfig:
+    """Where the engine service and the UI listen. Local only: neither has a login."""
+    host: str = "127.0.0.1"
+    port: int = 8765
+    ui_port: int = 8080
+
+    def __post_init__(self):
+        if self.host not in LOCAL_HOSTS:
+            raise ValueError(f"service.host must be one of {LOCAL_HOSTS}: the service has no login, so it only listens on this computer")
+        for name in ("port", "ui_port"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or not 1024 <= value <= 65535:
+                raise ValueError(f"service.{name} must be a whole number from 1024 to 65535, got {value!r}")
+        if self.port == self.ui_port:
+            raise ValueError("service.port and service.ui_port must be different")
+
 @dataclass(frozen=True)
 class AppConfig:
     strategies: list[StrategyConfig]
@@ -61,6 +80,7 @@ class AppConfig:
     risk: RiskConfig = field(default_factory=RiskConfig)
     data: DataConfig = field(default_factory=DataConfig)
     broker: BrokerConfig = field(default_factory=BrokerConfig)
+    service: ServiceConfig = field(default_factory=ServiceConfig)
 
     def __post_init__(self):
         if self.mode not in MODES:
