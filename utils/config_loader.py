@@ -202,21 +202,36 @@ def _fresh(value: dict, defaults: dict) -> CommentedMap:
     return node
 
 
+def _find_entry(old: list, used: set, entry: dict):
+    """The file's own entry for this strategy: same class and symbols, else same class. None if it's new."""
+    rules = (
+        lambda node: node.get("class") == entry["class"] and list(node.get("symbols") or []) == list(entry["symbols"]),
+        lambda node: node.get("class") == entry["class"],
+    )
+    for rule in rules:
+        for i, node in enumerate(old):
+            if i not in used and isinstance(node, CommentedMap) and rule(node):
+                used.add(i)
+                return node
+    return None
+
 def _merge_strategies(target: CommentedSeq, entries: list[dict], defaults: dict) -> None:
-    """Entries are matched by position: edited in place, new ones appended, removed ones dropped."""
-    del target[len(entries):]
-    for i, entry in enumerate(entries):
-        if i < len(target) and isinstance(target[i], CommentedMap):
-            _merge(target[i], entry, defaults)
-        elif i < len(target):
-            target[i] = _fresh(entry, defaults)
+    """
+    Each entry is written into the file's own entry for that strategy, so its lines and comments move
+    with it when the list is reordered. Strategies not in the file are added; ones no longer saved are dropped.
+    """
+    old, used, nodes = list(target), set(), []
+    for entry in entries:
+        node = _find_entry(old, used, entry)
+        if node is None:
+            nodes.append(_fresh(entry, defaults))
         else:
-            target.append(_fresh(entry, defaults))
-
-
+            _merge(node, entry, defaults)
+            nodes.append(node)
+    target[:] = nodes                                  # in place: the list keeps its own layout
+    
 def _write_null(representer, _):
     return representer.represent_scalar("tag:yaml.org,2002:null", "null")
-
 
 def save_config(config: AppConfig, path: str | Path) -> None:
     """
