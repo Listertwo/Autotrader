@@ -28,6 +28,19 @@ class RiskConfig:
     limits: RiskLimits = field(default_factory=RiskLimits)
     lookback: int | None = None
 
+    def __post_init__(self):
+        """The same rules the Allocator applies, checked when the settings are loaded or saved, not mid-backtest."""
+        for name in ("target_risk", "max_volatility", "target_volatility"):
+            if getattr(self, name) <= 0:
+                raise ValueError(f"{name} must be more than 0")
+        if not 0 < self.max_allocation <= 1:
+            raise ValueError(f"max_allocation must be more than 0 and at most 1 (100% of equity), got {self.max_allocation:g}")
+        if not 0 <= self.min_allocation < self.max_allocation:
+            raise ValueError(f"min_allocation must be at least 0 and less than max_allocation, got {self.min_allocation:g}")
+        if self.lookback is not None and (not isinstance(self.lookback, int) or isinstance(self.lookback, bool)
+                                          or self.lookback < 2):
+            raise ValueError("lookback must be a whole number of at least 2, or left out")
+
 @dataclass(frozen=True)
 class DataConfig:
     source: str = "yfinance"
