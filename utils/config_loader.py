@@ -72,8 +72,12 @@ def load_config(path: str | Path) -> AppConfig:
         raise ConfigError(f"config file not found in {path}")
     with path.open(encoding="utf-8") as f:
         raw = YAML(typ="safe").load(f) or {}
+    return parse_config(raw, source=str(path))
+
+def parse_config(raw, source: str = "the config") -> AppConfig:
+    """Check and convert settings in autotrade.yaml's shape (a dict) into an AppConfig: from the file, or from the UI."""
     if not isinstance(raw, dict):
-        raise ConfigError(f"{path} must start with sections like 'mode:' and 'strategies:'")
+        raise ConfigError(f"{source} must start with sections like 'mode:' and 'strategies:'")
 
     unknown = set(raw) - SECTIONS
     if unknown:
