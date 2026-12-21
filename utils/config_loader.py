@@ -177,6 +177,7 @@ def _merge(target: CommentedMap, new: dict, defaults: dict) -> None:
         default = defaults.get(key)
         if key not in target and value == default:
             continue
+        added = key not in target
         if key == "strategies":
             if not isinstance(target.get(key), CommentedSeq):
                 target[key] = CommentedSeq()
@@ -194,7 +195,15 @@ def _merge(target: CommentedMap, new: dict, defaults: dict) -> None:
             target[key] = _flow(value, CommentedSeq)
         elif key not in target or target[key] != value:
             target[key] = _tidy(value)                     # only when changed: keeps 0.30 written as 0.30
+        if added:
+            _place(target, key, list(new))
 
+def _place(target: CommentedMap, key: str, order: list) -> None:
+    """Move a newly added key next to its neighbours (the dataclass's order), not to the end of its section."""
+    keys_before = set(order[:order.index(key)])
+    position = sum(1 for k in target if k in keys_before)
+    value = target.pop(key)
+    target.insert(position, key, value)
 
 def _fresh(value: dict, defaults: dict) -> CommentedMap:
     node = CommentedMap()
