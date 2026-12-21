@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS runs (
     initial_cash  REAL NOT NULL,
     final_equity  REAL,
     first_bar     TEXT,
-    last_bar      TEXT
+    last_bar      TEXT,
+    metrics       TEXT                    -- JSON: RunResults.summary()
 );
 CREATE TABLE IF NOT EXISTS orders (
     run_id    INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -110,6 +111,9 @@ class RunStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.executescript(SCHEMA)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(runs)")}
+            if "metrics" not in columns:                 # a database made before M3: add the column
+                db.execute("ALTER TABLE runs ADD COLUMN metrics TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path)
@@ -130,15 +134,16 @@ class RunStore:
             with db:                                    # commits on success, rolls back on any error
                 run_id = db.execute(
                     """INSERT INTO runs (started_at, finished_at, mode, source, status, config, strategies,
-                                         initial_cash, final_equity, first_bar, last_bar)
-                       VALUES (?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?)""",
+                                         initial_cash, final_equity, first_bar, last_bar, metrics)
+                       VALUES (?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?, ?)""",
                     (_when(started_at or datetime.now()), _when(datetime.now()), mode, source,
                      _json(config) if config is not None else None,
                      _json(sorted(set(results.by_strategy) | set(results.budgets))),
                      results.initial_cash,
                      history[-1].equity if history else results.final_cash,
                      _when(history[0].date) if history else None,
-                     _when(history[-1].date) if history else None),
+                     _when(history[-1].date) if history else None,
+                     _json(results.summary())),
                 ).lastrowid
 
                 db.executemany(
@@ -230,4 +235,5 @@ class RunStore:
         run = dict(row)
         run["config"] = json.loads(run["config"]) if run["config"] else None
         run["strategies"] = json.loads(run["strategies"]) if run["strategies"] else []
+        run["metrics"] = json.loads(run["metrics"]) if run["metrics"] else {}
         return run
