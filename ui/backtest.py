@@ -108,6 +108,72 @@ def equity_chart(curve: dict) -> dict:
                    line("Buy & hold", curve["benchmark"], BENCHMARK_COLOR, True)],
     }
 
+# Table formats run in the browser (JavaScript), so sorting uses the raw numbers underneath.
+PCT = 'v => v == null ? "–" : (Math.abs(v) < 0.0005 ? "+0.0" : (v >= 0 ? "+" : "") + (v * 100).toFixed(1)) + "%"'
+PCT_PLAIN = 'v => v == null ? "–" : (v * 100).toFixed(1) + "%"'
+USD = 'v => v == null ? "–" : (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", {maximumFractionDigits: 0})'
+PRICE = 'v => v == null ? "–" : "$" + v.toFixed(2)'
+SHARES = 'v => v == null ? "–" : v.toLocaleString("en-US", {maximumFractionDigits: 2})'
+
+
+def column(name: str, label: str, fmt: str | None = None, align: str = "right") -> dict:
+    col = {"name": name, "label": label, "field": name, "sortable": True, "align": align}
+    if fmt:
+        col[":format"] = fmt                       # the leading ":" tells NiceGUI the value is JavaScript
+    return col
+
+
+STRATEGY_COLUMNS = [
+    column("strategy", "Strategy", align="left"),
+    column("trades", "Trades"),
+    column("win_rate", "Won", PCT_PLAIN),
+    column("net_profit", "Net profit", USD),
+    column("budget_return", "Return on budget", PCT),
+    column("max_drawdown", "Worst P&L drop", USD),
+    column("benchmark_return", "Buy & hold, same symbols", PCT),
+]
+
+TRADE_COLUMNS = [
+    column("strategy", "Strategy", align="left"),
+    column("symbol", "Symbol", align="left"),
+    column("entry_date", "Bought", align="left"),
+    column("exit_date", "Sold", align="left"),
+    column("entry_price", "Buy price", PRICE),
+    column("exit_price", "Sell price", PRICE),
+    column("shares", "Shares", SHARES),
+    column("profit", "Profit", USD),
+    column("return_pct", "Return", PCT),
+    column("holding_period", "Days held"),
+]
+
+
+def run_label(run: dict) -> str:
+    """One line per stored run for the picker: number, when, return, strategies."""
+    when = (run.get("started_at") or "")[:16].replace("T", " ")
+    total = (run.get("metrics") or {}).get("total_return")
+    names = ", ".join(run.get("strategies") or []) or "no strategies"
+    return f"Run {run['id']} · {when} · {percent(total)} · {names}"
+
+
+def strategy_rows(metrics: dict) -> list[dict]:
+    return [
+        {"strategy": label, "trades": s["trades"], "win_rate": s["win_rate"], "net_profit": s["net_profit"],
+         "budget_return": s["budget_return"], "max_drawdown": s["max_drawdown_dollars"],
+         "benchmark_return": s["benchmark_return"]}
+        for label, s in (metrics.get("by_strategy") or {}).items()
+    ]
+
+
+def trade_rows(trades: list[dict]) -> list[dict]:
+    """Newest first, dates without the time, return as a fraction like every other % on screen."""
+    rows = [
+        {"id": i, "strategy": t["strategy"], "symbol": t["symbol"], "entry_date": t["entry_date"][:10],
+         "exit_date": t["exit_date"][:10], "entry_price": t["entry_price"], "exit_price": t["exit_price"],
+         "shares": t["shares"], "profit": t["profit"], "return_pct": t["return_pct"] / 100,
+         "holding_period": t["holding_period"]}
+        for i, t in enumerate(trades)
+    ]
+    return sorted(rows, key=lambda r: r["exit_date"], reverse=True)
 
 # ------------------------------------------------------------- the page
 async def backtest_page(engine: EngineClient) -> None:
@@ -139,11 +205,44 @@ async def backtest_page(engine: EngineClient) -> None:
                 spinner = ui.spinner(size="md").classes("hidden")
                 progress = ui.label().classes("text-sm text-grey-8")
 
+        with ui.row().classes("w-full items-center gap-3"):
+            picker = ui.select({}, label="Past runs").classes("grow")
+            delete_button = ui.button("Delete run", icon="delete", color="grey-7").props("flat")
         results = ui.column().classes("w-full gap-4")
+
+        async def refresh_picker(select: int | None = None) -> None:
+            """Reload the list of stored runs and open `select` (default: the newest)."""
+            runs = await engine.runs()
+            picker.set_options({r["id"]: run_label(r) for r in runs})
+            delete_button.set_visibility(bool(runs))
+            if not runs:
+                picker.set_value(None)
+                results.clear()
+                with results:
+                    ui.label("No runs yet: choose settings above and click Run backtest.").classes("text-grey-7")
+                return
+            picker.set_value(select if select is not None else runs[0]["id"])   # triggers show_run
+
+        async def delete_selected() -> None:
+            run_id = picker.value
+            if run_id is None:
+                return
+            with ui.dialog() as dialog, ui.card():
+                ui.label(f"Delete run {run_id}? Its trades, orders and equity curve go too; this can't be undone.")
+                with ui.row().classes("w-full justify-end"):
+                    ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat")
+                    ui.button("Delete", color="negative", on_click=lambda: dialog.submit(True))
+            if await dialog:
+                await engine.delete_run(run_id)
+                ui.notify(f"Run {run_id} deleted")
+                await refresh_picker()
+
+        delete_button.on_click(delete_selected)
 
         async def show_run(run_id: int) -> None:
             run = await engine.run(run_id)
             curve = await engine.equity(run_id)
+            trades = await engine.trades(run_id)
             results.clear()
             with results:
                 ui.label(f"Run {run_id} · {run['first_bar'][:10]} to {run['last_bar'][:10]} · "
@@ -157,6 +256,20 @@ async def backtest_page(engine: EngineClient) -> None:
                 with ui.card().classes("w-full"):
                     ui.label("Equity ($)").classes("text-sm text-grey-7")
                     ui.echart(equity_chart(curve)).classes("w-full h-80")
+                with ui.card().classes("w-full"):
+                    ui.label("By strategy").classes("text-sm text-grey-7")
+                    ui.table(rows=strategy_rows(run["metrics"]), columns=STRATEGY_COLUMNS,
+                             row_key="strategy").classes("w-full").props("flat dense")
+                with ui.card().classes("w-full"):
+                    ui.label(f"Trades ({len(trades)})").classes("text-sm text-grey-7")
+                    ui.table(rows=trade_rows(trades), columns=TRADE_COLUMNS, row_key="id",
+                             pagination=15).classes("w-full").props("flat dense")
+
+        async def on_pick(event) -> None:
+            if event.value is not None:
+                await show_run(event.value)
+
+        picker.on_value_change(on_pick)
 
         async def run_backtest() -> None:
             try:
@@ -182,7 +295,7 @@ async def backtest_page(engine: EngineClient) -> None:
                 spinner.classes(add="hidden")
                 if current["status"] == "finished":
                     progress.set_text(f"Finished: saved as run {current['run_id']}.")
-                    await show_run(current["run_id"])
+                    await refresh_picker(select=current["run_id"])
                 else:
                     progress.set_text("")
                     ui.notify(f"Backtest failed: {current['error']}", type="negative", multi_line=True, timeout=0,
@@ -191,3 +304,4 @@ async def backtest_page(engine: EngineClient) -> None:
             timer = ui.timer(1.0, poll)
 
         run_button.on_click(run_backtest)
+        await refresh_picker()                      # open the newest stored run, if there is one
