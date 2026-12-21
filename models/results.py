@@ -1,5 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
+import math
 
 import pandas as pd
 
@@ -7,6 +8,13 @@ from backtest.benchmark import Benchmark
 from models.trade import Trade
 from models.trade_stats import TradeStats
 from backtest.portfolio import Portfolio
+
+def _number(value) -> float | None:
+	"""A plain float for JSON, or None when there's no number (None, NaN, or infinite like a profit factor with no losses)."""
+	if value is None:
+		return None
+	value = float(value)
+	return value if math.isfinite(value) else None
 
 @dataclass
 class RunResults:
@@ -265,6 +273,45 @@ class RunResults:
 			day = date.date() if date is not None else "-"
 			lines.append(f"  {day}  {limit}: {what}")
 		return "\n".join(lines) + "\n"
+
+	def summary(self) -> dict:
+		"""Headline numbers as plain JSON values: what the run list, the Dashboard and the API show."""
+		s = self.stats
+		b = self.benchmark
+		final_equity = self.history[-1].equity if self.history else self.final_cash
+		return {
+			"total_return": _number(final_equity / self.initial_cash - 1),
+			"net_profit": _number(s.total_return),
+			"cagr": _number(self.cagr),
+			"volatility": _number(self.volatility),
+			"sharpe_ratio": _number(self.sharpe_ratio),
+			"sharpe_rating": self.sharpe_rating,
+			"sortino_ratio": _number(self.sortino_ratio),
+			"calmar_ratio": _number(self.calmar_ratio),
+			"max_drawdown": _number(self.max_drawdown),
+			"exposure": _number(self.exposure),
+			"recovery": _number(self.recovery),
+			"trades": s.trade_count,
+			"win_rate": _number(s.win_rate),
+			"profit_factor": _number(s.profit_factor),
+			"expectancy": _number(s.expectancy),
+			"benchmark_return": _number(b.total_return) if b else None,
+			"benchmark_cagr": _number(b.cagr) if b else None,
+			"benchmark_max_drawdown": _number(b.max_drawdown) if b else None,
+			"risk_events": len(self.risk_events),
+			"by_strategy": {
+				label: {
+					"trades": st.trade_count,
+					"win_rate": _number(st.win_rate),
+					"net_profit": _number(st.total_return),
+					"budget_return": _number(self.budget_return(label)),
+					"profit_factor": _number(st.profit_factor),
+					"max_drawdown_dollars": _number(self.pnl_drawdowns.get(label, 0.0)),
+					"benchmark_return": _number(self.strategy_benchmarks[label].total_return) if label in self.strategy_benchmarks else None,
+				}
+				for label, st in self.by_strategy.items()
+			},
+		}
 	
 	def print_trades(self):
 		print("\nTrades")
