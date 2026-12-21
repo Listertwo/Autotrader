@@ -1,18 +1,20 @@
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import Body, FastAPI, Request, Response
+from fastapi import Body, FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from config import PROJECT_ROOT
+from config import LOG_DIR, PROJECT_ROOT
 from service.jobs import BacktestJobs, Busy, download
 from storage.run_store import RunStore
 from strategies.registry import STRATEGIES
 from utils.config_loader import ConfigError, config_to_dict, load_config, parse_config, save_config
 
 DEFAULT_CONFIG = PROJECT_ROOT / "autotrade.yaml"
+LOGS = {"application": "application.log", "error": "error.log"}
 
 
 def describe_strategy(name: str) -> dict:
@@ -33,9 +35,19 @@ def trade_dict(trade) -> dict:
     return t
 
 
-def create_app(config_path: str | Path = DEFAULT_CONFIG, store: RunStore | None = None, load_data=download) -> FastAPI:
+def tail(path: Path, lines: int) -> list[str]:
+    """The last `lines` lines of a log file, oldest first, without reading the whole file into memory."""
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", errors="replace") as f:
+        return [line.rstrip("\n") for line in deque(f, maxlen=lines)]
+
+
+def create_app(config_path: str | Path = DEFAULT_CONFIG, store: RunStore | None = None, load_data=download,
+               log_dir: str | Path = LOG_DIR) -> FastAPI:
     app = FastAPI(title="AutoTrade engine service")
     app.state.config_path = Path(config_path)
+    app.state.log_dir = Path(log_dir)
     app.state.store = store or RunStore()
     app.state.jobs = BacktestJobs(app.state.store, load_data)
 
@@ -125,5 +137,13 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG, store: RunStore | None 
         app.state.store.load_run(run_id)
         app.state.store.delete_run(run_id)
         return Response(status_code=204)
+
+    # ------------------------------------------------------------- logs
+    @app.get("/logs/{name}")
+    def get_log(name: str, lines: int = Query(200, ge=1, le=5000)) -> dict:
+        """The newest lines of application.log or error.log, for the Logs screen."""
+        if name not in LOGS:
+            raise KeyError(f"no log called {name!r}; choose from {', '.join(LOGS)}")
+        return {"name": name, "lines": tail(app.state.log_dir / LOGS[name], lines)}
 
     return app
