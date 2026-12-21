@@ -1,0 +1,193 @@
+"""
+The Backtest screen (M3 step 6): choose settings, run, watch progress, read the results.
+
+The settings start as autotrade.yaml's and can be changed for this run only; nothing here saves
+the file (that's the Strategies and Settings screens). The plain functions at the top hold the
+logic and are tested on their own; backtest_page() only draws.
+"""
+from __future__ import annotations
+
+import copy
+import re
+
+from nicegui import ui
+
+from ui.api import EngineClient, ServiceError
+from ui.layout import frame
+
+PERIODS = ["6mo", "1y", "2y", "5y", "10y", "max"]
+INTERVALS = {"1d": "Daily", "1wk": "Weekly", "1h": "Hourly (last 2 years at most)"}
+
+PORTFOLIO_COLOR = "#257de0"   # categorical slot 1
+BENCHMARK_COLOR = "#8a8a8a"   # neutral: the benchmark is a reference, not a second series to compare colours with
+GRID_COLOR = "#e5e5e5"
+TEXT_COLOR = "#6b6b6b"
+
+
+# ------------------------------------------------------------- logic (tested in test_ui_backtest.py)
+def parse_symbols(text: str) -> list[str]:
+    """'aapl, msft  nvda' -> ['AAPL', 'MSFT', 'NVDA']: commas or spaces, upper case, no repeats."""
+    return list(dict.fromkeys(s.upper() for s in re.split(r"[,\s]+", text.strip()) if s))
+
+
+def strategy_title(entry: dict) -> str:
+    params = ", ".join(f"{k}={v}" for k, v in (entry.get("params") or {}).items())
+    return f"{entry['class']}({params})" if params else entry["class"]
+
+
+def form_from_config(config: dict) -> dict:
+    """What the form shows and edits: the run-level settings plus, per strategy, on/off and its symbols."""
+    return {
+        "period": config["data"]["period"],
+        "interval": config["data"]["interval"],
+        "initial_cash": config["portfolio"]["initial_cash"],
+        "strategies": [{"title": strategy_title(s), "enabled": s.get("enabled", True),
+                        "symbols": ", ".join(s["symbols"])} for s in config["strategies"]],
+    }
+
+
+def config_for_run(config: dict, form: dict) -> dict:
+    """The saved settings with the form's changes applied; what POST /backtests receives. `config` is untouched."""
+    run = copy.deepcopy(config)
+    run["data"]["period"] = form["period"]
+    run["data"]["interval"] = form["interval"]
+    run["portfolio"]["initial_cash"] = float(form["initial_cash"])
+    for entry, edited in zip(run["strategies"], form["strategies"]):
+        entry["enabled"] = bool(edited["enabled"])
+        entry["symbols"] = parse_symbols(edited["symbols"])
+        if entry.get("interval") is not None:      # a per-strategy interval must match the run's
+            entry["interval"] = form["interval"]
+    return run
+
+
+def percent(value: float | None, signed: bool = True) -> str:
+    if value is None:
+        return "–"
+    if abs(value) < 0.0005:                         # rounds to 0.0%: don't show "-0.0%"
+        value = 0.0
+    return f"{value:+.1%}" if signed else f"{value:.1%}"
+
+
+def number(value: float | None, digits: int = 2) -> str:
+    return "–" if value is None else f"{value:.{digits}f}"
+
+
+def metric_tiles(metrics: dict) -> list[tuple[str, str, str]]:
+    """(label, value, note) for the headline row. Notes put each number in context."""
+    bench = metrics.get("benchmark_return")
+    beat = "" if bench is None else ("ahead of" if metrics["total_return"] >= bench else "behind") + f" buy & hold ({percent(bench)})"
+    return [
+        ("Total return", percent(metrics["total_return"]), beat),
+        ("CAGR", percent(metrics["cagr"]), "per year"),
+        ("Sharpe ratio", number(metrics["sharpe_ratio"]), metrics.get("sharpe_rating") or ""),
+        ("Max drawdown", percent(metrics["max_drawdown"]), f"buy & hold {percent(metrics.get('benchmark_max_drawdown'))}"),
+        ("Trades", str(metrics["trades"]), f"{percent(metrics['win_rate'], signed=False)} won" if metrics["trades"] else "none closed"),
+        ("Time in market", percent(metrics["exposure"], signed=False), f"{metrics['risk_events']} risk events"),
+    ]
+
+
+def equity_chart(curve: dict) -> dict:
+    """ECharts options: the portfolio against buy & hold, one $ axis, crosshair tooltip, zoom."""
+    dates = [d[:10] for d in curve["dates"]]
+    line = lambda name, data, color, dashed: {
+        "name": name, "type": "line", "data": data, "showSymbol": False, "connectNulls": False,
+        "lineStyle": {"width": 2, "color": color, "type": "dashed" if dashed else "solid"},
+        "itemStyle": {"color": color}, "emphasis": {"focus": "series"},
+    }
+    return {
+        "animation": False,
+        "grid": {"left": 70, "right": 24, "top": 36, "bottom": 64},
+        "legend": {"top": 0, "left": 0, "textStyle": {"color": TEXT_COLOR}, "itemWidth": 18},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "line"}},
+        "xAxis": {"type": "category", "data": dates, "boundaryGap": False,
+                  "axisLine": {"lineStyle": {"color": GRID_COLOR}}, "axisLabel": {"color": TEXT_COLOR}},
+        "yAxis": {"type": "value", "scale": True, "splitLine": {"lineStyle": {"color": GRID_COLOR}},
+                  "axisLabel": {"color": TEXT_COLOR}},
+        "dataZoom": [{"type": "inside"}, {"type": "slider", "height": 20, "bottom": 12}],
+        "series": [line("Portfolio", curve["equity"], PORTFOLIO_COLOR, False),
+                   line("Buy & hold", curve["benchmark"], BENCHMARK_COLOR, True)],
+    }
+
+
+# ------------------------------------------------------------- the page
+async def backtest_page(engine: EngineClient) -> None:
+    with await frame(engine, "/backtest"):
+        ui.label("Backtest").classes("text-2xl font-semibold")
+        try:
+            config = await engine.get_config()
+        except ServiceError:
+            return                                  # the frame already shows why
+        form = form_from_config(config)
+
+        with ui.card().classes("w-full"):
+            ui.label("Settings for this run").classes("text-lg font-medium")
+            ui.label("Start from autotrade.yaml; changes here apply to this run only and aren't saved.") \
+                .classes("text-sm text-grey-7")
+            with ui.row().classes("items-end gap-4"):
+                ui.select(PERIODS, label="Period").bind_value(form, "period").classes("w-28")
+                ui.select(INTERVALS, label="Bars").bind_value(form, "interval").classes("w-64")
+                ui.number("Starting cash ($)", min=1, step=1000, format="%.0f") \
+                    .bind_value(form, "initial_cash").classes("w-44")
+            ui.separator()
+            for entry in form["strategies"]:
+                with ui.row().classes("items-center gap-4 w-full"):
+                    ui.checkbox().bind_value(entry, "enabled")
+                    ui.label(entry["title"]).classes("w-96 truncate font-mono text-sm")
+                    ui.input("Symbols", placeholder="GOOG, MSFT").bind_value(entry, "symbols").classes("grow")
+            with ui.row().classes("items-center gap-3"):
+                run_button = ui.button("Run backtest", icon="play_arrow")
+                spinner = ui.spinner(size="md").classes("hidden")
+                progress = ui.label().classes("text-sm text-grey-8")
+
+        results = ui.column().classes("w-full gap-4")
+
+        async def show_run(run_id: int) -> None:
+            run = await engine.run(run_id)
+            curve = await engine.equity(run_id)
+            results.clear()
+            with results:
+                ui.label(f"Run {run_id} · {run['first_bar'][:10]} to {run['last_bar'][:10]} · "
+                         f"${run['initial_cash']:,.0f} → ${run['final_equity']:,.0f}").classes("text-lg font-medium")
+                with ui.grid(columns=6).classes("w-full gap-3"):
+                    for label, value, note in metric_tiles(run["metrics"]):
+                        with ui.card().classes("p-3 gap-0"):
+                            ui.label(label).classes("text-xs text-grey-7")
+                            ui.label(value).classes("text-xl font-semibold")
+                            ui.label(note).classes("text-xs text-grey-7")
+                with ui.card().classes("w-full"):
+                    ui.label("Equity ($)").classes("text-sm text-grey-7")
+                    ui.echart(equity_chart(curve)).classes("w-full h-80")
+
+        async def run_backtest() -> None:
+            try:
+                payload = config_for_run(config, form)
+                job = await engine.start_backtest(payload)
+            except (ServiceError, ValueError) as e:
+                ui.notify(str(e), type="negative", multi_line=True)
+                return
+            run_button.disable()
+            spinner.classes(remove="hidden")
+            progress.set_text(job["step"])
+
+            async def poll() -> None:
+                try:
+                    current = await engine.backtest(job["id"])
+                except ServiceError as e:
+                    current = {"status": "failed", "error": str(e)}
+                if current["status"] in ("queued", "running"):
+                    progress.set_text(current["step"].capitalize() + "…")
+                    return
+                timer.cancel()
+                run_button.enable()
+                spinner.classes(add="hidden")
+                if current["status"] == "finished":
+                    progress.set_text(f"Finished: saved as run {current['run_id']}.")
+                    await show_run(current["run_id"])
+                else:
+                    progress.set_text("")
+                    ui.notify(f"Backtest failed: {current['error']}", type="negative", multi_line=True, timeout=0,
+                              close_button=True)
+
+            timer = ui.timer(1.0, poll)
+
+        run_button.on_click(run_backtest)
