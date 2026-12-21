@@ -6,6 +6,7 @@ from __future__ import annotations
 from nicegui import ui
 
 from ui.api import EngineClient
+from ui.backtest import backtest_page
 from ui.layout import SCREENS, frame
 
 COMING = {  # screen -> the M3 step that builds it
@@ -21,7 +22,17 @@ def placeholder_page(engine: EngineClient, name: str, path: str):
             ui.label(f"This screen is built in M3 {COMING[path]}.").classes("text-grey-7")
     return page
 
+def built_page(engine: EngineClient, build):
+    async def page() -> None:
+        await build(engine)
+    return page
+
+
+BUILT = {  # screen -> its page function, as each M3 step builds it
+    "/backtest": backtest_page,
+}
 
 def register_pages(engine: EngineClient) -> None:
     for name, path, _ in SCREENS:
-        ui.page(path, title=f"{name} · AutoTrade")(placeholder_page(engine, name, path))
+        page = built_page(engine, BUILT[path]) if path in BUILT else placeholder_page(engine, name, path)
+        ui.page(path, title=f"{name} · AutoTrade")(page)
