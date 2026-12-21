@@ -8,12 +8,12 @@ from pathlib import Path
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from models.app_config import AppConfig, BrokerConfig, DataConfig, PortfolioConfig, RiskConfig, StrategyConfig
+from models.app_config import AppConfig, BrokerConfig, DataConfig, PortfolioConfig, RiskConfig, ServiceConfig, StrategyConfig
 from models.assignment import Assignment
 from strategies.registry import build_strategy
 from risk.manager import RiskLimits
 
-SECTIONS = {"mode", "portfolio", "risk", "data", "strategies", "broker"}
+SECTIONS = {"mode", "portfolio", "risk", "data", "strategies", "broker", "service"}
 
 class ConfigError(ValueError):
     """Anything wrong with autotrade.yaml. The message says where."""
@@ -95,6 +95,7 @@ def parse_config(raw, source: str = "the config") -> AppConfig:
             risk=_risk(raw.get("risk")),
             data=_build(DataConfig, raw.get("data"), "data"),
             broker=_build(BrokerConfig, raw.get("broker"), "broker"),
+            service=_build(ServiceConfig, raw.get("service"), "service"),
         )
     except ConfigError:
         raise
@@ -133,7 +134,7 @@ def config_to_dict(config: AppConfig) -> dict:
         strategies.append({"class": s["class_name"], "enabled": s["enabled"], "params": s["params"],
                            "symbols": s["symbols"], "max_capital": s["max_capital"], "interval": s["interval"]})
     return {"mode": raw["mode"], "portfolio": raw["portfolio"], "risk": raw["risk"],
-            "data": raw["data"], "strategies": strategies, "broker": raw["broker"]}
+            "data": raw["data"], "strategies": strategies, "broker": raw["broker"], "service": raw["service"]}
 
 
 def _defaults() -> dict:
@@ -145,6 +146,7 @@ def _defaults() -> dict:
         "data": asdict(DataConfig()),
         "strategies": None,                                # always written
         "broker": asdict(BrokerConfig()),
+        "service": asdict(ServiceConfig()),
         "strategy": {"params": {}, "enabled": True, "max_capital": None, "interval": None},   # one entry
     }
 
