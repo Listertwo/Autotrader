@@ -28,6 +28,19 @@ class RiskConfig:
     limits: RiskLimits = field(default_factory=RiskLimits)
     lookback: int | None = None
 
+    def __post_init__(self):
+        """The same rules the Allocator applies, checked when the settings are loaded or saved, not mid-backtest."""
+        for name in ("target_risk", "max_volatility", "target_volatility"):
+            if getattr(self, name) <= 0:
+                raise ValueError(f"{name} must be more than 0")
+        if not 0 < self.max_allocation <= 1:
+            raise ValueError(f"max_allocation must be more than 0 and at most 1 (100% of equity), got {self.max_allocation:g}")
+        if not 0 <= self.min_allocation < self.max_allocation:
+            raise ValueError(f"min_allocation must be at least 0 and less than max_allocation, got {self.min_allocation:g}")
+        if self.lookback is not None and (not isinstance(self.lookback, int) or isinstance(self.lookback, bool)
+                                          or self.lookback < 2):
+            raise ValueError("lookback must be a whole number of at least 2, or left out")
+
 @dataclass(frozen=True)
 class DataConfig:
     source: str = "yfinance"
@@ -53,6 +66,25 @@ class StrategyConfig:
 class BrokerConfig:
     name: str | None = None
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+@dataclass(frozen=True)
+class ServiceConfig:
+    """Where the engine service and the UI listen. Local only: neither has a login."""
+    host: str = "127.0.0.1"
+    port: int = 8765
+    ui_port: int = 8080
+
+    def __post_init__(self):
+        if self.host not in LOCAL_HOSTS:
+            raise ValueError(f"service.host must be one of {LOCAL_HOSTS}: the service has no login, so it only listens on this computer")
+        for name in ("port", "ui_port"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or not 1024 <= value <= 65535:
+                raise ValueError(f"service.{name} must be a whole number from 1024 to 65535, got {value!r}")
+        if self.port == self.ui_port:
+            raise ValueError("service.port and service.ui_port must be different")
+
 @dataclass(frozen=True)
 class AppConfig:
     strategies: list[StrategyConfig]
@@ -61,6 +93,7 @@ class AppConfig:
     risk: RiskConfig = field(default_factory=RiskConfig)
     data: DataConfig = field(default_factory=DataConfig)
     broker: BrokerConfig = field(default_factory=BrokerConfig)
+    service: ServiceConfig = field(default_factory=ServiceConfig)
 
     def __post_init__(self):
         if self.mode not in MODES:

@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS runs (
     initial_cash  REAL NOT NULL,
     final_equity  REAL,
     first_bar     TEXT,
-    last_bar      TEXT
+    last_bar      TEXT,
+    metrics       TEXT                    -- JSON: RunResults.summary()
 );
 CREATE TABLE IF NOT EXISTS orders (
     run_id    INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -77,6 +78,12 @@ CREATE TABLE IF NOT EXISTS risk_events (
     "limit" TEXT NOT NULL,
     what    TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS benchmark (
+    run_id  INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    date    TEXT NOT NULL,
+    equity  REAL NOT NULL,                -- buy-and-hold of the run's symbols, same starting cash
+    PRIMARY KEY (run_id, date)
+);
 CREATE INDEX IF NOT EXISTS trades_by_run ON trades(run_id);
 CREATE INDEX IF NOT EXISTS fills_by_run ON fills(run_id);
 CREATE INDEX IF NOT EXISTS events_by_run ON risk_events(run_id);
@@ -110,6 +117,9 @@ class RunStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.executescript(SCHEMA)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(runs)")}
+            if "metrics" not in columns:                 # a database made before M3: add the column
+                db.execute("ALTER TABLE runs ADD COLUMN metrics TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path)
@@ -130,15 +140,16 @@ class RunStore:
             with db:                                    # commits on success, rolls back on any error
                 run_id = db.execute(
                     """INSERT INTO runs (started_at, finished_at, mode, source, status, config, strategies,
-                                         initial_cash, final_equity, first_bar, last_bar)
-                       VALUES (?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?)""",
+                                         initial_cash, final_equity, first_bar, last_bar, metrics)
+                       VALUES (?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?, ?)""",
                     (_when(started_at or datetime.now()), _when(datetime.now()), mode, source,
                      _json(config) if config is not None else None,
                      _json(sorted(set(results.by_strategy) | set(results.budgets))),
                      results.initial_cash,
                      history[-1].equity if history else results.final_cash,
                      _when(history[0].date) if history else None,
-                     _when(history[-1].date) if history else None),
+                     _when(history[-1].date) if history else None,
+                     _json(results.summary())),
                 ).lastrowid
 
                 db.executemany(
@@ -161,6 +172,10 @@ class RunStore:
                 db.executemany(
                     "INSERT INTO risk_events VALUES (?, ?, ?, ?)",
                     [(run_id, _when(d), limit, what) for d, limit, what in results.risk_events])
+                if results.benchmark is not None:
+                    db.executemany(
+                        "INSERT INTO benchmark VALUES (?, ?, ?)",
+                        [(run_id, _when(d), float(v)) for d, v in results.benchmark.equity.items()])
         finally:
             db.close()
         return run_id
@@ -199,6 +214,11 @@ class RunStore:
         return pd.Series([r["equity"] for r in rows], index=pd.DatetimeIndex([r["date"] for r in rows]),
                          dtype=float, name="equity")
 
+    def load_benchmark(self, run_id: int) -> pd.Series:
+        rows = self._rows("SELECT date, equity FROM benchmark WHERE run_id = ? ORDER BY date", run_id)
+        return pd.Series([r["equity"] for r in rows], index=pd.DatetimeIndex([r["date"] for r in rows]),
+                         dtype=float, name="benchmark")
+        
     def load_orders(self, run_id: int) -> list[dict]:
         return [dict(r) for r in self._rows("SELECT * FROM orders WHERE run_id = ? ORDER BY id", run_id)]
 
@@ -230,4 +250,5 @@ class RunStore:
         run = dict(row)
         run["config"] = json.loads(run["config"]) if run["config"] else None
         run["strategies"] = json.loads(run["strategies"]) if run["strategies"] else []
+        run["metrics"] = json.loads(run["metrics"]) if run["metrics"] else {}
         return run

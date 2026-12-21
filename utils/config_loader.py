@@ -8,12 +8,12 @@ from pathlib import Path
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from models.app_config import AppConfig, BrokerConfig, DataConfig, PortfolioConfig, RiskConfig, StrategyConfig
+from models.app_config import AppConfig, BrokerConfig, DataConfig, PortfolioConfig, RiskConfig, ServiceConfig, StrategyConfig
 from models.assignment import Assignment
 from strategies.registry import build_strategy
 from risk.manager import RiskLimits
 
-SECTIONS = {"mode", "portfolio", "risk", "data", "strategies", "broker"}
+SECTIONS = {"mode", "portfolio", "risk", "data", "strategies", "broker", "service"}
 
 class ConfigError(ValueError):
     """Anything wrong with autotrade.yaml. The message says where."""
@@ -72,8 +72,12 @@ def load_config(path: str | Path) -> AppConfig:
         raise ConfigError(f"config file not found in {path}")
     with path.open(encoding="utf-8") as f:
         raw = YAML(typ="safe").load(f) or {}
+    return parse_config(raw, source=str(path))
+
+def parse_config(raw, source: str = "the config") -> AppConfig:
+    """Check and convert settings in autotrade.yaml's shape (a dict) into an AppConfig: from the file, or from the UI."""
     if not isinstance(raw, dict):
-        raise ConfigError(f"{path} must start with sections like 'mode:' and 'strategies:'")
+        raise ConfigError(f"{source} must start with sections like 'mode:' and 'strategies:'")
 
     unknown = set(raw) - SECTIONS
     if unknown:
@@ -91,6 +95,7 @@ def load_config(path: str | Path) -> AppConfig:
             risk=_risk(raw.get("risk")),
             data=_build(DataConfig, raw.get("data"), "data"),
             broker=_build(BrokerConfig, raw.get("broker"), "broker"),
+            service=_build(ServiceConfig, raw.get("service"), "service"),
         )
     except ConfigError:
         raise
@@ -129,7 +134,7 @@ def config_to_dict(config: AppConfig) -> dict:
         strategies.append({"class": s["class_name"], "enabled": s["enabled"], "params": s["params"],
                            "symbols": s["symbols"], "max_capital": s["max_capital"], "interval": s["interval"]})
     return {"mode": raw["mode"], "portfolio": raw["portfolio"], "risk": raw["risk"],
-            "data": raw["data"], "strategies": strategies, "broker": raw["broker"]}
+            "data": raw["data"], "strategies": strategies, "broker": raw["broker"], "service": raw["service"]}
 
 
 def _defaults() -> dict:
@@ -141,6 +146,7 @@ def _defaults() -> dict:
         "data": asdict(DataConfig()),
         "strategies": None,                                # always written
         "broker": asdict(BrokerConfig()),
+        "service": asdict(ServiceConfig()),
         "strategy": {"params": {}, "enabled": True, "max_capital": None, "interval": None},   # one entry
     }
 
@@ -171,6 +177,7 @@ def _merge(target: CommentedMap, new: dict, defaults: dict) -> None:
         default = defaults.get(key)
         if key not in target and value == default:
             continue
+        added = key not in target
         if key == "strategies":
             if not isinstance(target.get(key), CommentedSeq):
                 target[key] = CommentedSeq()
@@ -188,7 +195,15 @@ def _merge(target: CommentedMap, new: dict, defaults: dict) -> None:
             target[key] = _flow(value, CommentedSeq)
         elif key not in target or target[key] != value:
             target[key] = _tidy(value)                     # only when changed: keeps 0.30 written as 0.30
+        if added:
+            _place(target, key, list(new))
 
+def _place(target: CommentedMap, key: str, order: list) -> None:
+    """Move a newly added key next to its neighbours (the dataclass's order), not to the end of its section."""
+    keys_before = set(order[:order.index(key)])
+    position = sum(1 for k in target if k in keys_before)
+    value = target.pop(key)
+    target.insert(position, key, value)
 
 def _fresh(value: dict, defaults: dict) -> CommentedMap:
     node = CommentedMap()
@@ -196,21 +211,36 @@ def _fresh(value: dict, defaults: dict) -> CommentedMap:
     return node
 
 
+def _find_entry(old: list, used: set, entry: dict):
+    """The file's own entry for this strategy: same class and symbols, else same class. None if it's new."""
+    rules = (
+        lambda node: node.get("class") == entry["class"] and list(node.get("symbols") or []) == list(entry["symbols"]),
+        lambda node: node.get("class") == entry["class"],
+    )
+    for rule in rules:
+        for i, node in enumerate(old):
+            if i not in used and isinstance(node, CommentedMap) and rule(node):
+                used.add(i)
+                return node
+    return None
+
 def _merge_strategies(target: CommentedSeq, entries: list[dict], defaults: dict) -> None:
-    """Entries are matched by position: edited in place, new ones appended, removed ones dropped."""
-    del target[len(entries):]
-    for i, entry in enumerate(entries):
-        if i < len(target) and isinstance(target[i], CommentedMap):
-            _merge(target[i], entry, defaults)
-        elif i < len(target):
-            target[i] = _fresh(entry, defaults)
+    """
+    Each entry is written into the file's own entry for that strategy, so its lines and comments move
+    with it when the list is reordered. Strategies not in the file are added; ones no longer saved are dropped.
+    """
+    old, used, nodes = list(target), set(), []
+    for entry in entries:
+        node = _find_entry(old, used, entry)
+        if node is None:
+            nodes.append(_fresh(entry, defaults))
         else:
-            target.append(_fresh(entry, defaults))
-
-
+            _merge(node, entry, defaults)
+            nodes.append(node)
+    target[:] = nodes                                  # in place: the list keeps its own layout
+    
 def _write_null(representer, _):
     return representer.represent_scalar("tag:yaml.org,2002:null", "null")
-
 
 def save_config(config: AppConfig, path: str | Path) -> None:
     """
