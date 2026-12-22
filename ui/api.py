@@ -83,6 +83,9 @@ class EngineClient:
     async def equity(self, run_id: int) -> dict:
         return await self._request("GET", f"/runs/{run_id}/equity")
 
+    async def pnl(self, run_id: int) -> dict:
+        return await self._request("GET", f"/runs/{run_id}/pnl")
+    
     async def trades(self, run_id: int) -> list[dict]:
         return await self._request("GET", f"/runs/{run_id}/trades")
 
