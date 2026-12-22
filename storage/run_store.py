@@ -84,6 +84,14 @@ CREATE TABLE IF NOT EXISTS benchmark (
     equity  REAL NOT NULL,                -- buy-and-hold of the run's symbols, same starting cash
     PRIMARY KEY (run_id, date)
 );
+CREATE TABLE IF NOT EXISTS pnl_curves (
+    run_id    INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    strategy  TEXT NOT NULL,
+    symbol    TEXT NOT NULL,
+    date      TEXT NOT NULL,
+    pnl       REAL NOT NULL,              -- profit so far: closed trades plus the open position
+    PRIMARY KEY (run_id, strategy, symbol, date)
+);
 CREATE INDEX IF NOT EXISTS trades_by_run ON trades(run_id);
 CREATE INDEX IF NOT EXISTS fills_by_run ON fills(run_id);
 CREATE INDEX IF NOT EXISTS events_by_run ON risk_events(run_id);
@@ -176,6 +184,10 @@ class RunStore:
                     db.executemany(
                         "INSERT INTO benchmark VALUES (?, ?, ?)",
                         [(run_id, _when(d), float(v)) for d, v in results.benchmark.equity.items()])
+                db.executemany(
+                    "INSERT INTO pnl_curves VALUES (?, ?, ?, ?, ?)",
+                    [(run_id, label, symbol, _when(d), float(v))
+                     for (label, symbol), curve in results.symbol_pnl_curves.items() for d, v in curve.items()])
         finally:
             db.close()
         return run_id
@@ -218,7 +230,18 @@ class RunStore:
         rows = self._rows("SELECT date, equity FROM benchmark WHERE run_id = ? ORDER BY date", run_id)
         return pd.Series([r["equity"] for r in rows], index=pd.DatetimeIndex([r["date"] for r in rows]),
                          dtype=float, name="benchmark")
-        
+
+    def load_pnl_curves(self, run_id: int) -> dict[tuple[str, str], pd.Series]:
+        """{(strategy, symbol): profit curve}, in the order they were saved. Empty for runs saved before M3's curves."""
+        rows = self._rows("SELECT strategy, symbol, date, pnl FROM pnl_curves WHERE run_id = ? ORDER BY rowid", run_id)
+        grouped: dict[tuple[str, str], tuple[list, list]] = {}
+        for r in rows:
+            dates, values = grouped.setdefault((r["strategy"], r["symbol"]), ([], []))
+            dates.append(r["date"])
+            values.append(r["pnl"])
+        return {key: pd.Series(values, index=pd.DatetimeIndex(dates), dtype=float, name=f"{key[0]} {key[1]}")
+                for key, (dates, values) in grouped.items()}
+    
     def load_orders(self, run_id: int) -> list[dict]:
         return [dict(r) for r in self._rows("SELECT * FROM orders WHERE run_id = ? ORDER BY id", run_id)]
 
