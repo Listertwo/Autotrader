@@ -39,6 +39,12 @@ class RunResults:
 			grouped.setdefault(trade.strategy, []).append(trade)
 
 		pnl_curves = {label: cls.calculate_pnl_curve(portfolio, label) for label in grouped}
+
+		symbol_pnl_curves = {
+			(label, symbol): cls.calculate_pnl_curve(portfolio, label, symbol)
+			for label, label_trades in grouped.items()
+			for symbol in dict.fromkeys(t.symbol for t in label_trades)   # each symbol once, in the order it first traded
+		}
 		
 		sharpe_ratio, sharpe_rating = cls.calculate_sharpe(returns, trading_periods)
 		
@@ -48,6 +54,7 @@ class RunResults:
 			stats = TradeStats.from_trades(portfolio.trades),
 			by_strategy = {label: TradeStats.from_trades(trades) for label, trades in grouped.items()},
 			pnl_curves = pnl_curves,
+			symbol_pnl_curves = symbol_pnl_curves,
 			pnl_drawdowns = {label: cls.calculate_pnl_drawdown(c) for label, c in pnl_curves.items()},
 			cagr = cls.calculate_cagr(portfolio),
 			volatility = cls.calculate_volatility(returns, trading_periods),
@@ -163,24 +170,25 @@ class RunResults:
 		return net_return / max_drawdown
 
 	@staticmethod
-	def calculate_pnl_curve(portfolio: Portfolio, label: str) -> pd.Series:
-		trades = [t for t in portfolio.trades if t.strategy == label]
+	def calculate_pnl_curve(portfolio: Portfolio, label: str, symbol: str | None = None) -> pd.Series:
+		"""Profit so far, bar by bar, for one strategy, or for one symbol within it: closed trades plus open positions."""
+		trades = [t for t in portfolio.trades if t.strategy == label and (symbol is None or t.symbol == symbol)]
 		dates, values = [], []
 
 		for snap in portfolio.history:
 			open_positions = {
-				symbol: pos for symbol, pos in snap.positions.items()
-				if pos.get("strategy") == label and pos.get("shares", 0) > 0
+				sym: pos for sym, pos in snap.positions.items()
+				if pos.get("strategy") == label and pos.get("shares", 0) > 0 and (symbol is None or sym == symbol)
 			}
-			still_open = {(symbol, pos["entry_date"]) for symbol, pos in open_positions.items()}
+			still_open = {(sym, pos["entry_date"]) for sym, pos in open_positions.items()}
 
 			realised = sum(
 				t.profit for t in trades
 				if t.exit_date <= snap.date and (t.symbol, t.entry_date) not in still_open
 			)
 			unrealised = sum(
-				pos["shares"] * snap.prices[symbol] - (pos["shares"] * pos["entry_price"] + pos.get("purchase_fee", 0))
-				for symbol, pos in open_positions.items()
+				pos["shares"] * snap.prices[sym] - (pos["shares"] * pos["entry_price"] + pos.get("purchase_fee", 0))
+				for sym, pos in open_positions.items()
 			)
 
 			dates.append(snap.date)
@@ -357,5 +365,6 @@ class RunResults:
 	history: list = field(default_factory=list)
 	orders: list = field(default_factory=list)
 	fills: list = field(default_factory=list)
+	symbol_pnl_curves: dict = field(default_factory=dict)
 
 BacktestResults = RunResults

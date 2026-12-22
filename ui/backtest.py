@@ -108,6 +108,58 @@ def equity_chart(curve: dict) -> dict:
                    line("Buy & hold", curve["benchmark"], BENCHMARK_COLOR, True)],
     }
 
+STRATEGY_COLORS = ["#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]   # categorical slots 2-8
+SYMBOL_DASHES = ["dotted", "dashed", [8, 3, 2, 3], [2, 6]]                 # dot, dash, dash-dot, sparse dot
+MONEY_JS = 'v => v == null ? "–" : (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", {maximumFractionDigits: 0})'
+
+
+def short_label(label: str) -> str:
+    """'SmaCrossoverStrategy(30,50)@1d' -> 'SmaCrossover(30,50)': shorter legend entries; other intervals stay visible."""
+    return label.replace("Strategy", "").removesuffix("@1d")
+
+
+def pnl_chart(pnl: dict) -> dict:
+    """
+    ECharts options: profit and loss in dollars, one axis. The portfolio (solid blue) as the reference, then a line
+    per strategy in its own colour, and per symbol in its strategy's colour, thinner, each with its own dash. Buy & hold stays
+    on the equity chart: its gains would squash these lines flat. Symbols start hidden: click a legend name to show it.
+    """
+    dates = [d[:10] for d in pnl["dates"]]
+    series, hidden = [], {}
+
+    def line(name, data, color, width=2, style="solid", z=2):
+        return {"name": name, "type": "line", "data": data, "showSymbol": False, "connectNulls": False, "z": z,
+                "lineStyle": {"width": width, "color": color, "type": style}, "itemStyle": {"color": color},
+                "emphasis": {"focus": "series"}}
+
+    portfolio = line("Portfolio", pnl["portfolio"], PORTFOLIO_COLOR, width=2.5, z=4)
+    portfolio["markLine"] = {"silent": True, "symbol": "none", "label": {"show": False},
+                             "lineStyle": {"color": GRID_COLOR, "type": "solid", "width": 1}, "data": [{"yAxis": 0}]}
+    series.append(portfolio)
+    for i, (label, entry) in enumerate(pnl["strategies"].items()):
+        color = STRATEGY_COLORS[i % len(STRATEGY_COLORS)]
+        name = short_label(label)
+        series.append(line(name, entry["total"], color))
+        for j, (symbol, values) in enumerate(entry["symbols"].items()):
+            symbol_name = f"{name} · {symbol}"
+            dash = SYMBOL_DASHES[j % len(SYMBOL_DASHES)]          # tells apart symbols that share a strategy's colour
+            series.append(line(symbol_name, values, color, width=1.25, style=dash, z=1))
+            hidden[symbol_name] = False
+
+    return {
+        "animation": False,
+        "grid": {"left": 80, "right": 24, "top": 72, "bottom": 64},
+        "legend": {"top": 0, "left": 0, "right": 0, "textStyle": {"color": TEXT_COLOR},   # wraps onto more rows
+                   "itemWidth": 18, "selected": hidden},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "line"}, ":valueFormatter": MONEY_JS},
+        "xAxis": {"type": "category", "data": dates, "boundaryGap": False,
+                  "axisLine": {"lineStyle": {"color": GRID_COLOR}}, "axisLabel": {"color": TEXT_COLOR}},
+        "yAxis": {"type": "value", "splitLine": {"lineStyle": {"color": GRID_COLOR}},
+                  "axisLabel": {"color": TEXT_COLOR, ":formatter": MONEY_JS}},
+        "dataZoom": [{"type": "inside"}, {"type": "slider", "height": 20, "bottom": 12}],
+        "series": series,
+    }
+
 # Table formats run in the browser (JavaScript), so sorting uses the raw numbers underneath.
 PCT = 'v => v == null ? "–" : (Math.abs(v) < 0.0005 ? "+0.0" : (v >= 0 ? "+" : "") + (v * 100).toFixed(1)) + "%"'
 PCT_PLAIN = 'v => v == null ? "–" : (v * 100).toFixed(1) + "%"'
@@ -243,6 +295,7 @@ async def backtest_page(engine: EngineClient) -> None:
         async def show_run(run_id: int) -> None:
             run = await engine.run(run_id)
             curve = await engine.equity(run_id)
+            pnl = await engine.pnl(run_id)
             trades = await engine.trades(run_id)
             results.clear()
             with results:
@@ -257,6 +310,14 @@ async def backtest_page(engine: EngineClient) -> None:
                 with ui.card().classes("w-full"):
                     ui.label("Equity ($)").classes("text-sm text-grey-7")
                     ui.echart(equity_chart(curve)).classes("w-full h-80")
+                with ui.card().classes("w-full"):
+                    with ui.row().classes("w-full items-baseline gap-2"):
+                        ui.label("Profit by strategy and symbol ($)").classes("text-sm text-grey-7")
+                        ui.label("Click a name in the legend to show or hide its line; symbols start hidden."
+                                 if pnl["strategies"] else
+                                 "This run was saved before strategy lines existed; run it again to see them.") \
+                            .classes("text-xs text-grey-6")
+                    ui.echart(pnl_chart(pnl)).classes("w-full h-96")
                 with ui.card().classes("w-full"):
                     ui.label("By strategy").classes("text-sm text-grey-7")
                     ui.table(rows=strategy_rows(run["metrics"]), columns=STRATEGY_COLUMNS,
