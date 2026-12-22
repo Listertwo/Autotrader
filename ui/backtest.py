@@ -221,7 +221,8 @@ async def backtest_page(engine: EngineClient) -> None:
                 with results:
                     ui.label("No runs yet: choose settings above and click Run backtest.").classes("text-grey-7")
                 return
-            picker.set_value(select if select is not None else runs[0]["id"])   # triggers show_run
+            ids = [r["id"] for r in runs]
+            picker.set_value(select if select in ids else runs[0]["id"])   # triggers show_run
 
         async def delete_selected() -> None:
             run_id = picker.value
@@ -304,4 +305,5 @@ async def backtest_page(engine: EngineClient) -> None:
             timer = ui.timer(1.0, poll)
 
         run_button.on_click(run_backtest)
-        await refresh_picker()                      # open the newest stored run, if there is one
+        wanted = ui.context.client.request.query_params.get("run")   # /backtest?run=5 opens run 5
+        await refresh_picker(select=int(wanted) if wanted and wanted.isdigit() else None)

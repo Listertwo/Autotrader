@@ -53,12 +53,15 @@ def test_put_config_saves_and_keeps_comments():
     with open(path) as f:
         comments = [line for line in f if line.lstrip().startswith("#")]
     body = c.get("/config").json()
+    first = body["strategies"][0]                       # whichever strategy your autotrade.yaml lists first
+    defaults = next(s for s in c.get("/strategies").json() if s["name"] == first["class"])["default_params"]
+    params = {name: value + 1 for name, value in defaults.items()}   # a change that's valid for that strategy
     body["portfolio"]["initial_cash"] = 25_000
-    body["strategies"][0]["params"] = {"fast": 20, "slow": 50}
+    first["params"] = params
     r = c.put("/config", json=body)
-    assert r.status_code == 200 and r.json()["portfolio"]["initial_cash"] == 25_000
+    assert r.status_code == 200 and r.json()["portfolio"]["initial_cash"] == 25_000, r.text
     saved = load_config(path)
-    assert saved.portfolio.initial_cash == 25_000 and saved.strategies[0].params == {"fast": 20, "slow": 50}
+    assert saved.portfolio.initial_cash == 25_000 and saved.strategies[0].params == params
     with open(path) as f:
         text = f.read()
     assert all(line in text for line in comments)
