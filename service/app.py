@@ -117,6 +117,26 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG, store: RunStore | None 
             "benchmark": [None if v != v else float(v) for v in benchmark],   # v != v only for NaN
         }
 
+    @app.get("/runs/{run_id}/pnl")
+    def get_pnl(run_id: int) -> dict:
+        """Profit and loss over time, on the same dates: the portfolio, buy & hold, and each strategy with each of its symbols."""
+        run = app.state.store.load_run(run_id)                 # 404 if the run doesn't exist
+        start = run["initial_cash"]
+        equity = app.state.store.load_equity(run_id)
+        benchmark = app.state.store.load_benchmark(run_id).reindex(equity.index)
+        strategies: dict[str, dict] = {}
+        for (label, symbol), curve in app.state.store.load_pnl_curves(run_id).items():
+            values = curve.reindex(equity.index).ffill().fillna(0.0)
+            entry = strategies.setdefault(label, {"total": [0.0] * len(equity), "symbols": {}})
+            entry["symbols"][symbol] = [float(v) for v in values]
+            entry["total"] = [t + float(v) for t, v in zip(entry["total"], values)]
+        return {
+            "dates": [d.isoformat() for d in equity.index],
+            "portfolio": [float(v) - start for v in equity],
+            "benchmark": [None if v != v else float(v) - start for v in benchmark],
+            "strategies": strategies,
+        }
+
     @app.get("/runs/{run_id}/trades")
     def get_trades(run_id: int) -> list[dict]:
         app.state.store.load_run(run_id)
